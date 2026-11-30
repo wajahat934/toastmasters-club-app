@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=160**.
+   every deploy or browsers serve the old `app.js`. Currently **v=161**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v160, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v161, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -207,10 +207,10 @@ does not check levels (pathways live in jsonb). v157: entrants are PUBLIC to app
 
 ## Changed 2026-11-30 — members see 4 meetings ahead; VPE can hide a meeting (v154)
 
-Members' horizon 3 → 4 (owner: so members can prepare for contests). v159: `memberHorizon()` = 4 only
-through `WIDE_HORIZON_UNTIL` ('2026-12-26', last contest), 3 again from the next booking day — automatic. v160: until then `memberMeetings` also hides every
-meeting dated after WIDE_HORIZON_UNTIL, so after 5 Dec members see only 12/19/26 Dec; 2 Jan opens at the
-26 Dec 8 pm rollover. Remove both once past (harmless if left). Full admins get "🙈 Hide from
+Members' horizon 3 → 4 (owner: so members can prepare for contests). v161 (final, owner
+clarified): `memberHorizon()` = 4 only through `WIDE_HORIZON_UNTIL` ('2026-12-05'), then the normal 3
+rolling window — after 5 Dec members see 12/19/26, after 12 Dec 19/26/2 Jan. (v159/v160 tried 26 Dec and
+a hold; both wrong reads, removed.) Harmless to leave once past. Full admins get "🙈 Hide from
 members" / "👁 Show to members" on each meeting card (`toggleHidden`, `config.hiddenFromMembers`,
 pill on the card). Member-facing lists use `memberMeetings(n)` = the next n VISIBLE meetings (Book
 tab, long-speech jump), so hiding one brings the next into view; `myBook` refuses a hidden meeting.

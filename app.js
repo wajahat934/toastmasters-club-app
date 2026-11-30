@@ -872,12 +872,10 @@ function pastMeetings(){ const t=bookingDayStr(); return state.meetings.filter(m
    Officers need a longer runway to shuffle speakers between meetings. */
 const ADMIN_HORIZON=8;
 /* members normally see 3 meetings ahead. Special case (owner, Nov 2026): 4
-   ahead until the Dec 2026 contests are over, so members can prepare; from
-   the booking day after WIDE_HORIZON_UNTIL it drops back to 3 by itself.
-   Also, until then members see NO meeting dated after WIDE_HORIZON_UNTIL: once
-   5 Dec is past, the window holds at the three contests (12/19/26 Dec) instead
-   of rolling on to 2 Jan, which opens after the 26 Dec contest (8 pm rollover). */
-const WIDE_HORIZON_UNTIL='2026-12-26';
+   ahead until the 5 Dec meeting is over (5, 12, 19, 26 Dec), so all three
+   contest dates show early; from the 5 Dec 8 pm rollover it is 3 again
+   (12/19/26, then 19/26/2 Jan after 12 Dec — the normal rolling window). */
+const WIDE_HORIZON_UNTIL='2026-12-05';
 function memberHorizon(){ return bookingDayStr()<=WIDE_HORIZON_UNTIL?4:3; }
 function upcomingMeetings(n){
   const t=bookingDayStr();
@@ -890,8 +888,7 @@ function upcomingMeetings(n){
 function hiddenFromMembers(m){ return !!(m&&m.config&&m.config.hiddenFromMembers); }
 function memberMeetings(n){
   const t=bookingDayStr();
-  const hold=t<=WIDE_HORIZON_UNTIL;
-  return state.meetings.filter(m=>!m.cancelled&&m.date>=t&&!hiddenFromMembers(m)&&!(hold&&m.date>WIDE_HORIZON_UNTIL))
+  return state.meetings.filter(m=>!m.cancelled&&m.date>=t&&!hiddenFromMembers(m))
     .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||memberHorizon());
 }
 function toggleHidden(mid){
