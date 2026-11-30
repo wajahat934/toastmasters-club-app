@@ -2359,11 +2359,12 @@ function viewBook(){
    by the officers from the normal meeting card. Sign-ups are private like
    backup speakers: a member sees only their own. */
 const CONTEST_TYPES=['Table Topics','Evaluation','Humorous Speech','International Speech','Tall Tales','Video Speech'];
-/* club rule (Nov 2026): prepared-speech contests are only for members who
-   have COMPLETED Level 2 (any path) — currentLevel() counts recorded level
-   completions and each pathway's starting level. Table Topics and Evaluation
-   stay open to everyone. Checked in the app only, not by the database. */
-const CONTEST_PREPARED=['Humorous Speech','International Speech','Tall Tales','Video Speech'];
+/* club rule (Nov 2026): the PREPARED speech contest (International Speech)
+   is only for members who have COMPLETED Level 2 (any path) — currentLevel()
+   counts recorded level completions and each pathway's starting level. Every
+   other contest (Table Topics, Evaluation, Humorous, Tall Tales, Video) is
+   open to everyone (owner). Checked in the app only, not by the database. */
+const CONTEST_PREPARED=['International Speech'];
 const CONTEST_MIN_LEVEL=2;
 function contestEligible(mem,name){ return !CONTEST_PREPARED.includes(name)||currentLevel(mem||{})>=CONTEST_MIN_LEVEL; }
 function contestOf(m){ const c=m&&m.config&&m.config.contest; return c&&Array.isArray(c.names)&&c.names.length?c:null; }
