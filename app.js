@@ -870,11 +870,28 @@ function meetingOutcomes(m){
 function pastMeetings(){ const t=bookingDayStr(); return state.meetings.filter(m=>!m.cancelled&&m.date<t).sort((a,b)=>a.date<b.date?1:-1); }
 /* Members only ever plan three meetings ahead — more is noise on a phone.
    Officers need a longer runway to shuffle speakers between meetings. */
-const MEMBER_HORIZON=3, ADMIN_HORIZON=8;
+const MEMBER_HORIZON=4, ADMIN_HORIZON=8;   /* members: 4 ahead from Nov 2026 (was 3) */
 function upcomingMeetings(n){
   const t=bookingDayStr();
   return state.meetings.filter(m=>!m.cancelled&&m.date>=t)
     .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||MEMBER_HORIZON);
+}
+/* the VPE can hide a meeting from members (config.hiddenFromMembers) — e.g.
+   one whose format is not settled yet. Members then see the next
+   MEMBER_HORIZON VISIBLE meetings, so a later one moves up into view. */
+function hiddenFromMembers(m){ return !!(m&&m.config&&m.config.hiddenFromMembers); }
+function memberMeetings(n){
+  const t=bookingDayStr();
+  return state.meetings.filter(m=>!m.cancelled&&m.date>=t&&!hiddenFromMembers(m))
+    .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||MEMBER_HORIZON);
+}
+function toggleHidden(mid){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  const cfg={...(m.config||{})};
+  if(cfg.hiddenFromMembers)delete cfg.hiddenFromMembers; else cfg.hiddenFromMembers=true;
+  m.config=cfg; saveMeetingConfig(m);
+  toast(cfg.hiddenFromMembers?'Hidden from members — they cannot see or book this meeting':'Members can see this meeting again');
 }
 function roleHistory(){
   const h={},abs={};
@@ -2275,7 +2292,7 @@ function viewPractice(){
 
 /* ================= MEMBER: booking ================= */
 function viewBook(){
-  const up=upcomingMeetings();
+  const up=memberMeetings();
   let html=`<h2>Book a role — next ${up.length} meeting${up.length===1?'':'s'}</h2>
   <p class="small muted">Tap an open slot to take it. You can release your own bookings any time before the meeting. Slots update live as others book.</p>`;
   if(!up.length)html+=`<div class="empty">No upcoming meetings scheduled yet — check back soon.</div>`;
@@ -2633,6 +2650,7 @@ async function myBook(mid,key,btn){
   {
     const mT=state.meetings.find(x=>x.id===mid);
     if(mT&&slotBlocked(mT,key)){ toast('This role is reserved for this meeting — the officers will assign it.'); return; }
+    if(mT&&hiddenFromMembers(mT)&&!actingAdmin()){ toast('This meeting is not open for booking yet.'); render(); return; }
     if(mT&&contestOf(mT)&&S.signupsOn){ toast('This is a contest meeting — the officers assign the roles.'); render(); return; }
     const smc=mT?sameMeetingConflict(me.profileId,key.split('|')[0],mT):null;
     if(smc){ toast(`You're already ${roleNameById(ridOf(smc))} in this meeting — one turn of a role per meeting. An officer can double you up if the club needs it.`); return; }
@@ -2653,7 +2671,7 @@ async function myBook(mid,key,btn){
     if(m&&(dur||0)>=LONG_MIN&&!longRoomIn(m)){
       /* the visible window plus one: a long speech may jump to the 4th meeting
          even though members only see 3 ahead */
-      const alt=upcomingMeetings(MEMBER_HORIZON+1)
+      const alt=memberMeetings(MEMBER_HORIZON+1)
         .find(x=>x.id!==mid&&longRoomIn(x)&&!consecutiveSpeech(x.id,me.profileId));
       if(alt&&await appConfirm(`Book it for ${fmtDate(alt.date)} instead?\n\nA ${dur}-minute speech needs a double slot, and ${fmtDate(m.date)} has no room for one.`,'Book '+fmtDate(alt.date))){
         mid=alt.id; key=openSpkKey(alt);
@@ -3019,7 +3037,7 @@ function meetingBookingCard(m){
   return `<div class="card">
     <div class="row">
       <div class="grow"><h3 style="margin:0">${fmtDate(m.date)}</h3>
-        <span class="small muted">${filled}/${slots.length} roles filled${ttOn(m)?'':' · <b>Speakathon (no Table Topics)</b>'}</span></div>
+        <span class="small muted">${filled}/${slots.length} roles filled${ttOn(m)?'':' · <b>Speakathon (no Table Topics)</b>'}</span>${hiddenFromMembers(m)?' <span class="pill absent" title="Members cannot see or book this meeting">🙈 hidden from members</span>':''}</div>
       <input type="text" style="max-width:220px" placeholder="Meeting theme (optional)" value="${esc(m.theme)}" onchange="setTheme('${m.id}',this.value)">
       <button class="btn ghost small" onclick="copyOpenRoles('${m.id}')" title="Copy a WhatsApp message listing this meeting's open roles">📋 Open roles</button>
       <button class="btn ghost small" onclick="copyRolePlayers('${m.id}')" title="Copy a WhatsApp message listing who has which role, with speakers asked to send their evaluation forms">📣 Role list</button>
@@ -3027,6 +3045,7 @@ function meetingBookingCard(m){
       ${isFull?`<button class="btn ghost small" onclick="shiftOpen('${m.id}')" title="This meeting becomes a special one: move its bookings forward to later meetings">⏭ Shift bookings…</button>`:''}
       ${specialBtn(m)}
       ${contestBtn(m)}
+      ${isFull?`<button class="btn ghost small" onclick="toggleHidden('${m.id}')" title="${hiddenFromMembers(m)?'Members cannot see this meeting — show it again':'Hide this meeting from members until you are ready'}">${hiddenFromMembers(m)?'👁 Show to members':'🙈 Hide from members'}</button>`:''}
     </div>
     <div class="row small" style="margin-top:8px;padding:6px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px">
       <span class="muted">This meeting:</span>
@@ -7198,7 +7217,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,

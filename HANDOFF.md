@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=153**.
+   every deploy or browsers serve the old `app.js`. Currently **v=154**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v153, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v154, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -192,6 +192,14 @@ key — never copy it into this repo.
 - **Test the messy case, not the tidy one.** Three fixes came back because the demo sheet had keys
   and the club's did not. The club's saved agendas predate most of these features.
 
+## Changed 2026-11-30 — members see 4 meetings ahead; VPE can hide a meeting (v154)
+
+`MEMBER_HORIZON` 3 → 4 (owner: so members can prepare for contests). Full admins get "🙈 Hide from
+members" / "👁 Show to members" on each meeting card (`toggleHidden`, `config.hiddenFromMembers`,
+pill on the card). Member-facing lists use `memberMeetings(n)` = the next n VISIBLE meetings (Book
+tab, long-speech jump), so hiding one brings the next into view; `myBook` refuses a hidden meeting.
+Screen-level only (a member's own booking on a hidden meeting still shows on My Profile).
+
 ## Added 2026-11-30 — contest meetings: members sign up instead of booking (v153)
 
 VPE (full admin) presses "🏆 Make contest meeting" on a meeting card → `config.contest =
@@ -203,8 +211,7 @@ refuses) — "✋ Enter the X Contest" / Withdraw until the deadline. Sign-ups l
 blocks member inserts/deletes after the deadline (tested on PGlite, 10 checks). Officer card shows the
 list per contest in sign-up order + "📋 Copy sign-ups" (WhatsApp). Officers still assign the other
 roles from the normal slots. Open-roles message on a contest meeting says "sign up by …" instead.
-Not realtime (officers see new sign-ups on refresh). Members only see meetings inside their booking
-horizon, so a later contest date appears for them when it comes into range.
+Not realtime (officers see new sign-ups on refresh).
 
 ## Added 2026-11-24 — DTM title (v152)
 
