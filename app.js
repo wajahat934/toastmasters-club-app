@@ -2385,7 +2385,7 @@ function contestMemberHtml(m){
   return `<div class="contestbox" style="margin-top:8px;padding:12px;border:1px solid var(--gold);border-radius:10px;background:var(--gold-soft)">
     <div><b>🏆 Contest meeting</b> — ${c.names.map(n=>esc(n)+' Contest').join(' · ')}</div>
     <div class="small" style="margin:4px 0 10px">${open
-      ?`Want to compete? Sign up below by <b>${esc(fmtDeadline(c.deadline))}</b>. The officers will assign the other contest roles.`
+      ?`Want to compete? Sign up below by <b>${esc(fmtDeadline(c.deadline))}</b>.`
       :`Sign-ups closed ${esc(fmtDeadline(c.deadline))}. The officers will share the line-up.`}</div>
     ${c.names.map(n=>{
       const on=signedUp(m.id,me.profileId,n);
