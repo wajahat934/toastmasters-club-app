@@ -2359,6 +2359,13 @@ function viewBook(){
    by the officers from the normal meeting card. Sign-ups are private like
    backup speakers: a member sees only their own. */
 const CONTEST_TYPES=['Table Topics','Evaluation','Humorous Speech','International Speech','Tall Tales','Video Speech'];
+/* club rule (Nov 2026): prepared-speech contests are only for members who
+   have COMPLETED Level 2 (any path) — currentLevel() counts recorded level
+   completions and each pathway's starting level. Table Topics and Evaluation
+   stay open to everyone. Checked in the app only, not by the database. */
+const CONTEST_PREPARED=['Humorous Speech','International Speech','Tall Tales','Video Speech'];
+const CONTEST_MIN_LEVEL=2;
+function contestEligible(mem,name){ return !CONTEST_PREPARED.includes(name)||currentLevel(mem||{})>=CONTEST_MIN_LEVEL; }
 function contestOf(m){ const c=m&&m.config&&m.config.contest; return c&&Array.isArray(c.names)&&c.names.length?c:null; }
 function contestOpen(m){ const c=contestOf(m); return !!(c&&c.deadline&&new Date(c.deadline)>new Date()); }
 function fmtDeadline(iso){
@@ -2380,6 +2387,9 @@ function contestMemberHtml(m){
       :`Sign-ups closed ${esc(fmtDeadline(c.deadline))}. The officers will share the line-up.`}</div>
     ${c.names.map(n=>{
       const on=signedUp(m.id,me.profileId,n);
+      const meM=memberById(me.profileId);
+      if(open&&!on&&!contestEligible(meM,n))return `<div class="small" style="margin-top:8px;padding:8px 10px;border:1px dashed var(--line);border-radius:8px;background:var(--surface)">
+        🔒 <b>${esc(n)} Contest</b> — open to members who have completed Level ${CONTEST_MIN_LEVEL}. You have completed Level ${currentLevel(meM||{})}. If that is out of date, ask the VPE to update your record.</div>`;
       if(!open)return on?`<div class="small">✓ You entered the <b>${esc(n)} Contest</b>.</div>`:'';
       return on
         ?`<div class="row" style="margin-top:6px"><span class="grow">✓ <b>You're entered</b> in the ${esc(n)} Contest</span>
@@ -2393,6 +2403,7 @@ let contestBusy=new Set();
 function contestJoin(mid,name){
   const m=state.meetings.find(x=>x.id===mid); if(!m)return;
   if(!contestOpen(m)){ toast('Sign-ups for this contest have closed'); render(); return; }
+  if(!contestEligible(memberById(me.profileId),name)){ toast(`The ${name} Contest needs Level ${CONTEST_MIN_LEVEL} completed`); render(); return; }
   const k=mid+'|'+name; if(contestBusy.has(k)||signedUp(mid,me.profileId,name))return;
   contestBusy.add(k);
   S.signups.push({meeting_id:mid,profile_id:me.profileId,contest:name,created_at:new Date().toISOString()});
@@ -2453,7 +2464,7 @@ function contestAdminHtml(m){
       ${isFull?`<button class="btn ghost small" onclick="contestStop('${m.id}')">Back to normal roles</button>`:''}</div>
     ${isFull?`<div class="row small" style="margin-top:8px;flex-wrap:wrap">
       ${CONTEST_TYPES.concat(c.names.filter(n=>!CONTEST_TYPES.includes(n))).map(t=>`<label style="display:flex;gap:4px;align-items:center;margin-right:10px">
-        <input type="checkbox" ${c.names.includes(t)?'checked':''} onchange="contestSet('${m.id}','toggle','${esc(t)}')"> ${esc(t)}</label>`).join('')}
+        <input type="checkbox" ${c.names.includes(t)?'checked':''} onchange="contestSet('${m.id}','toggle','${esc(t)}')"> ${esc(t)}${CONTEST_PREPARED.includes(t)?` <span class="muted">(Level ${CONTEST_MIN_LEVEL}+)</span>`:''}</label>`).join('')}
     </div>
     <div class="row small" style="margin-top:8px">
       <label class="muted">Sign-up deadline</label>
@@ -2463,7 +2474,7 @@ function contestAdminHtml(m){
     ${c.names.map(n=>{
       const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1);
       return `<div style="margin-top:10px"><b class="small">${esc(n)} Contest</b> <span class="muted small">(${list.length})</span>
-        ${list.length?list.map((x,i)=>{const mem=memberById(x.profile_id);return `<div class="small" style="padding:2px 0">${i+1}. ${esc(mem?titledName(mem):'(removed member)')}
+        ${list.length?list.map((x,i)=>{const mem=memberById(x.profile_id);return `<div class="small" style="padding:2px 0">${i+1}. ${esc(mem?titledName(mem):'(removed member)')}${mem&&!contestEligible(mem,n)?` <span class="pill absent" title="Has not completed Level ${CONTEST_MIN_LEVEL} on record">below Level ${CONTEST_MIN_LEVEL}</span>`:''}
           <span class="muted">· ${esc(fmtDeadline(x.created_at))}</span></div>`;}).join(''):'<div class="small muted">nobody yet</div>'}</div>`;
     }).join('')}
     <div class="small muted" style="margin-top:8px">Assign the other contest roles (Chief Judge, Timers, Counters…) from the role slots above. Members can't book them on this meeting.</div>

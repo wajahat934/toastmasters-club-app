@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=154**.
+   every deploy or browsers serve the old `app.js`. Currently **v=155**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v154, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v155, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -191,6 +191,14 @@ key — never copy it into this repo.
   set it and rehearse the messy case (slow entry included: every call in the chain waits).
 - **Test the messy case, not the tidy one.** Three fixes came back because the demo sheet had keys
   and the club's did not. The club's saved agendas predate most of these features.
+
+## Added 2026-11-30 — Level 2 rule for prepared-speech contests (v155)
+
+`CONTEST_PREPARED` (Humorous, International, Tall Tales, Video) need `currentLevel(mem) >= 2`
+(`CONTEST_MIN_LEVEL`, completed level from records); Table Topics / Evaluation open to all.
+`contestEligible` gates the member's button (🔒 note showing their recorded level) and `contestJoin`;
+VPE ticks show "(Level 2+)"; the officer list flags anyone below the level. App-only — the database
+does not check levels (pathways live in jsonb). Sign-ups stay private: members see only their own.
 
 ## Changed 2026-11-30 — members see 4 meetings ahead; VPE can hide a meeting (v154)
 
