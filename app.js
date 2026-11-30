@@ -870,20 +870,25 @@ function meetingOutcomes(m){
 function pastMeetings(){ const t=bookingDayStr(); return state.meetings.filter(m=>!m.cancelled&&m.date<t).sort((a,b)=>a.date<b.date?1:-1); }
 /* Members only ever plan three meetings ahead — more is noise on a phone.
    Officers need a longer runway to shuffle speakers between meetings. */
-const MEMBER_HORIZON=4, ADMIN_HORIZON=8;   /* members: 4 ahead from Nov 2026 (was 3) */
+const ADMIN_HORIZON=8;
+/* members normally see 3 meetings ahead. Special case (owner, Nov 2026): 4
+   ahead until the Dec 2026 contests are over, so members can prepare; from
+   the booking day after WIDE_HORIZON_UNTIL it drops back to 3 by itself. */
+const WIDE_HORIZON_UNTIL='2026-12-26';
+function memberHorizon(){ return bookingDayStr()<=WIDE_HORIZON_UNTIL?4:3; }
 function upcomingMeetings(n){
   const t=bookingDayStr();
   return state.meetings.filter(m=>!m.cancelled&&m.date>=t)
-    .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||MEMBER_HORIZON);
+    .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||memberHorizon());
 }
 /* the VPE can hide a meeting from members (config.hiddenFromMembers) — e.g.
    one whose format is not settled yet. Members then see the next
-   MEMBER_HORIZON VISIBLE meetings, so a later one moves up into view. */
+   memberHorizon() VISIBLE meetings, so a later one moves up into view. */
 function hiddenFromMembers(m){ return !!(m&&m.config&&m.config.hiddenFromMembers); }
 function memberMeetings(n){
   const t=bookingDayStr();
   return state.meetings.filter(m=>!m.cancelled&&m.date>=t&&!hiddenFromMembers(m))
-    .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||MEMBER_HORIZON);
+    .sort((a,b)=>a.date<b.date?-1:1).slice(0,n||memberHorizon());
 }
 function toggleHidden(mid){
   if(!fullOnly())return;
@@ -2691,7 +2696,7 @@ async function myBook(mid,key,btn){
     if(m&&(dur||0)>=LONG_MIN&&!longRoomIn(m)){
       /* the visible window plus one: a long speech may jump to the 4th meeting
          even though members only see 3 ahead */
-      const alt=memberMeetings(MEMBER_HORIZON+1)
+      const alt=memberMeetings(memberHorizon()+1)
         .find(x=>x.id!==mid&&longRoomIn(x)&&!consecutiveSpeech(x.id,me.profileId));
       if(alt&&await appConfirm(`Book it for ${fmtDate(alt.date)} instead?\n\nA ${dur}-minute speech needs a double slot, and ${fmtDate(m.date)} has no room for one.`,'Book '+fmtDate(alt.date))){
         mid=alt.id; key=openSpkKey(alt);
@@ -3012,7 +3017,7 @@ function memberOptions(sel){
 function viewSchedule(){
   const up=upcomingMeetings(ADMIN_HORIZON);
   let html=`<h2>Next ${up.length} meeting${up.length===1?'':'s'} — book roles</h2>
-  <p class="small muted" style="margin:-6px 0 10px">Members see the next ${MEMBER_HORIZON} of these; you see further ahead so bookings can be moved between meetings.</p>
+  <p class="small muted" style="margin:-6px 0 10px">Members see the next ${memberHorizon()} of these; you see further ahead so bookings can be moved between meetings.</p>
   ${lastMove?`<div class="warnline">⏩ Moved <b>${esc(lastMove.label)}</b> forward.
     <button class="btn ghost small" onclick="undoMove()">↩ Undo</button></div>`:''}
   ${shiftPanelHtml()}`;
