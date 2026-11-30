@@ -269,12 +269,17 @@ const SupabaseApi={
        hidden until migration 2026-10-11-backup-speakers.sql is run. RLS
        hands a member only their own rows, officers all of them. */
     const backupsQ=async()=>{ const {data,error}=await sb.from('speaker_backups').select('*'); return error?null:data; };
-    const [awards,goals,dcpRows,agendaRows,birthdayChanges,suggestions,backups]=await Promise.all(
+    /* contest sign-ups: null while migration 2026-11-30-contest-signups.sql
+       has not run, which keeps contest mode switched off */
+    const signupsQ=async()=>{ const {data,error}=await sb.from('contest_signups').select('*'); return error?null:data; };
+    const [awards,goals,dcpRows,agendaRows,birthdayChanges,suggestions,backups,signups]=await Promise.all(
       [q('awards'),q('goals',false,lite&&myId?r=>r.eq('profile_id',myId):null),
-       lite?none():q('dcp'),lite?none():q('agendas'),lite?none():q('birthday_changes',true),q('suggestions',true),backupsQ()]);
-    return {awards,goals,dcpRows,agendaRows,birthdayChanges,suggestions,backups};
+       lite?none():q('dcp'),lite?none():q('agendas'),lite?none():q('birthday_changes',true),q('suggestions',true),backupsQ(),signupsQ()]);
+    return {awards,goals,dcpRows,agendaRows,birthdayChanges,suggestions,backups,signups};
   },
   async addBackup(meeting_id,profile_id){ const {error}=await sb.from('speaker_backups').insert({meeting_id,profile_id}); if(error)throw error; },
+  async addSignup(meeting_id,profile_id,contest){ const {error}=await sb.from('contest_signups').insert({meeting_id,profile_id,contest}); if(error)throw error; },
+  async delSignup(meeting_id,profile_id,contest){ const {error}=await sb.from('contest_signups').delete().eq('meeting_id',meeting_id).eq('profile_id',profile_id).eq('contest',contest); if(error)throw error; },
   async delBackup(meeting_id,profile_id){ const {error}=await sb.from('speaker_backups').delete().eq('meeting_id',meeting_id).eq('profile_id',profile_id); if(error)throw error; },
   /* the voting catch-up: just the last 3 days' polls and their votes —
      a few KB, versus the whole club's data for a full reload */
@@ -493,7 +498,7 @@ const DemoApi=(function(){
   const announcements=[{id:'annDemo',text:'🧪 Welcome to the training sandbox — everything here is sample data. Play any role freely!',created_at:new Date().toISOString()}];
   const birthdayChanges=[];
   const suggestions=[{id:'sug1',profile_id:profiles[1].id,text:'Can we start meetings 10 minutes earlier?',hide_name:false,status:'new',admin_note:null,created_at:new Date().toISOString()}];
-  const dcpRows=[],agendaRows=[],demoAssets={},demoBackups=[];
+  const dcpRows=[],agendaRows=[],demoAssets={},demoBackups=[],demoSignups=[];
   let settingsRows=[{id:1,data:defaultSettings()}];
   /* events arriving from another sandbox window: patch our own tables first
      (so tallies and later loads agree), then hand the event to the app */
@@ -546,9 +551,11 @@ const DemoApi=(function(){
     async loadRest(){
       const cp=a=>a.map(o=>({...o}));
       return {awards:cp(awards),goals:cp(goals),dcpRows:cp(dcpRows),agendaRows:cp(agendaRows),
-        birthdayChanges:cp(birthdayChanges),suggestions:cp(suggestions),backups:cp(demoBackups)};
+        birthdayChanges:cp(birthdayChanges),suggestions:cp(suggestions),backups:cp(demoBackups),signups:cp(demoSignups)};
     },
     async addBackup(mid,pid){ if(!demoBackups.some(b=>b.meeting_id===mid&&b.profile_id===pid))demoBackups.push({meeting_id:mid,profile_id:pid,created_at:new Date().toISOString()}); },
+    async addSignup(mid,pid,contest){ if(!demoSignups.some(b=>b.meeting_id===mid&&b.profile_id===pid&&b.contest===contest))demoSignups.push({meeting_id:mid,profile_id:pid,contest,created_at:new Date().toISOString()}); },
+    async delSignup(mid,pid,contest){ const i=demoSignups.findIndex(b=>b.meeting_id===mid&&b.profile_id===pid&&b.contest===contest); if(i>=0)demoSignups.splice(i,1); },
     async delBackup(mid,pid){ const i=demoBackups.findIndex(b=>b.meeting_id===mid&&b.profile_id===pid); if(i>=0)demoBackups.splice(i,1); },
     async addSuggestion(f){ const row={id:uid(),status:'new',admin_note:null,created_at:new Date().toISOString(),...f}; suggestions.push(row); return row; },
     async updSuggestion(id,f){ Object.assign(suggestions.find(s=>s.id===id)||{},f); },
@@ -2292,7 +2299,7 @@ function viewBook(){
         <input type="text" class="grow wod-def" placeholder="meaning" value="${esc((m.wod||{}).def||'')}" onchange="setWod('${m.id}','def',this.value)">
         <input type="text" class="grow wod-sent" placeholder="example sentence" value="${esc((m.wod||{}).sent||'')}" onchange="setWod('${m.id}','sent',this.value)">
       </div>`:''}
-      <div class="bookgrid">
+      ${contestOf(m)&&S.signupsOn?contestMemberHtml(m):`<div class="bookgrid">
       ${slots.map(s=>{
         const a=(m.assignments||{})[s.key];
         const durChip=(a&&(a.durationMin||0)>=LONG_MIN)?` <span class="chip gold" title="long-format speech">⏱ ${a.durationMin} min</span>`:'';
@@ -2322,10 +2329,130 @@ function viewBook(){
         return `<div class="bookslot open"><div><div class="rname">${esc(s.label)}</div><div class="holder muted">open</div></div>
           <button class="btn small" onclick="myBook('${m.id}','${s.key}',this)">Book</button></div>`;
       }).join('')}
-      </div>${backupMemberHtml(m)}</div>`;
+      </div>${backupMemberHtml(m)}`}</div>`;
   }
   return html;
 }
+/* ---- contest meetings (Dec 2026) ----
+   The VPE turns a meeting into a contest meeting on its officer card:
+   config.contest = {names:['Table Topics','Evaluation'], deadline:ISO}.
+   Members then see a sign-up card INSTEAD of the role grid and enter the
+   contests they want, until the deadline (the database enforces it too —
+   migration 2026-11-30-contest-signups.sql). Other contest roles are assigned
+   by the officers from the normal meeting card. Sign-ups are private like
+   backup speakers: a member sees only their own. */
+const CONTEST_TYPES=['Table Topics','Evaluation','Humorous Speech','International Speech','Tall Tales','Video Speech'];
+function contestOf(m){ const c=m&&m.config&&m.config.contest; return c&&Array.isArray(c.names)&&c.names.length?c:null; }
+function contestOpen(m){ const c=contestOf(m); return !!(c&&c.deadline&&new Date(c.deadline)>new Date()); }
+function fmtDeadline(iso){
+  try{ const d=new Date(iso); return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }catch(e){ return iso; }
+}
+function localInputValue(iso){
+  const d=new Date(iso), z=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+function defaultContestDeadline(m){ const d=parseD(m.date); d.setDate(d.getDate()-3); d.setHours(21,0,0,0); return d.toISOString(); }
+const signedUp=(mid,pid,c)=>S.signups.some(x=>x.meeting_id===mid&&x.profile_id===pid&&x.contest===c);
+function contestMemberHtml(m){
+  const c=contestOf(m), open=contestOpen(m);
+  const myRoles=Object.entries(m.assignments||{}).filter(([,a])=>a&&a.memberId===me.profileId).map(([k])=>roleNameById(ridOf(k)));
+  return `<div class="contestbox" style="margin-top:8px;padding:12px;border:1px solid var(--gold);border-radius:10px;background:var(--gold-soft)">
+    <div><b>🏆 Contest meeting</b> — ${c.names.map(n=>esc(n)+' Contest').join(' · ')}</div>
+    <div class="small" style="margin:4px 0 10px">${open
+      ?`Want to compete? Sign up below by <b>${esc(fmtDeadline(c.deadline))}</b>. The officers will assign the other contest roles.`
+      :`Sign-ups closed ${esc(fmtDeadline(c.deadline))}. The officers will share the line-up.`}</div>
+    ${c.names.map(n=>{
+      const on=signedUp(m.id,me.profileId,n);
+      if(!open)return on?`<div class="small">✓ You entered the <b>${esc(n)} Contest</b>.</div>`:'';
+      return on
+        ?`<div class="row" style="margin-top:6px"><span class="grow">✓ <b>You're entered</b> in the ${esc(n)} Contest</span>
+           <button class="btn ghost small" onclick="contestLeave('${m.id}','${esc(n)}')">Withdraw</button></div>`
+        :`<button class="btn backupbtn" style="margin-top:6px" onclick="contestJoin('${m.id}','${esc(n)}')">✋ Enter the ${esc(n)} Contest</button>`;
+    }).join('')}
+    ${myRoles.length?`<div class="small" style="margin-top:10px">Your role${myRoles.length>1?'s':''} at this meeting: <b>${myRoles.map(esc).join(', ')}</b></div>`:''}
+  </div>`;
+}
+let contestBusy=new Set();
+function contestJoin(mid,name){
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  if(!contestOpen(m)){ toast('Sign-ups for this contest have closed'); render(); return; }
+  const k=mid+'|'+name; if(contestBusy.has(k)||signedUp(mid,me.profileId,name))return;
+  contestBusy.add(k);
+  S.signups.push({meeting_id:mid,profile_id:me.profileId,contest:name,created_at:new Date().toISOString()});
+  sync(api.addSignup(mid,me.profileId,name).finally(()=>contestBusy.delete(k)));
+  render(); toast(`You're entered in the ${name} Contest ✓`);
+}
+function contestLeave(mid,name){
+  S.signups=S.signups.filter(x=>!(x.meeting_id===mid&&x.profile_id===me.profileId&&x.contest===name));
+  sync(api.delSignup(mid,me.profileId,name));
+  render(); toast('Withdrawn from the '+name+' Contest');
+}
+/* officer side */
+function contestBtn(m){
+  if(!isFull||!S.signupsOn)return '';
+  return contestOf(m)?'':`<button class="btn ghost small" onclick="contestStart('${m.id}')" title="Members sign up for contests instead of booking roles">🏆 Make contest meeting</button>`;
+}
+function contestStart(mid){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  m.config={...(m.config||{}),contest:{names:['Table Topics'],deadline:defaultContestDeadline(m)}};
+  saveMeetingConfig(m);
+}
+function contestSet(mid,k,v){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  const c={...(contestOf(m)||{names:[],deadline:defaultContestDeadline(m)})};
+  if(k==='toggle'){ const s=new Set(c.names); s.has(v)?s.delete(v):s.add(v); c.names=CONTEST_TYPES.filter(t=>s.has(t)).concat([...s].filter(t=>!CONTEST_TYPES.includes(t))); }
+  if(k==='deadline'){ if(!v)return; c.deadline=new Date(v).toISOString(); }
+  if(k==='closeNow')c.deadline=new Date().toISOString();
+  if(!c.names.length){ toast('Keep at least one contest — or press "Back to normal roles"'); render(); return; }
+  m.config={...(m.config||{}),contest:c};
+  saveMeetingConfig(m);
+}
+async function contestStop(mid){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  if(!await appConfirm('Turn this back into a normal meeting?\n\nMembers will see the normal roles again. Sign-ups made so far are kept.','Back to normal roles'))return;
+  const cfg={...(m.config||{})}; delete cfg.contest; m.config=cfg;
+  saveMeetingConfig(m);
+}
+function contestListText(m){
+  const c=contestOf(m); if(!c)return '';
+  const lines=[`🏆 *Contest sign-ups — ${fmtDate(m.date)}*`];
+  for(const n of c.names){
+    const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1)
+      .map(x=>memberById(x.profile_id)).filter(Boolean).map(titledName);
+    lines.push(`\n*${n} Contest* (${list.length})`+(list.length?'\n'+list.map((x,i)=>`${i+1}. ${x}`).join('\n'):'\n— nobody yet'));
+  }
+  return lines.join('\n');
+}
+function contestCopy(mid){ const m=state.meetings.find(x=>x.id===mid); if(m)copyText(contestListText(m),'Sign-up list copied — paste it in WhatsApp'); }
+function contestAdminHtml(m){
+  const c=contestOf(m); if(!c||!S.signupsOn)return '';
+  const open=contestOpen(m);
+  return `<div class="card sub" style="margin-top:8px;border-color:var(--gold)">
+    <div class="row"><b class="grow">🏆 Contest meeting — members sign up instead of booking roles</b>
+      <button class="btn ghost small" onclick="contestCopy('${m.id}')">📋 Copy sign-ups</button>
+      ${isFull?`<button class="btn ghost small" onclick="contestStop('${m.id}')">Back to normal roles</button>`:''}</div>
+    ${isFull?`<div class="row small" style="margin-top:8px;flex-wrap:wrap">
+      ${CONTEST_TYPES.concat(c.names.filter(n=>!CONTEST_TYPES.includes(n))).map(t=>`<label style="display:flex;gap:4px;align-items:center;margin-right:10px">
+        <input type="checkbox" ${c.names.includes(t)?'checked':''} onchange="contestSet('${m.id}','toggle','${esc(t)}')"> ${esc(t)}</label>`).join('')}
+    </div>
+    <div class="row small" style="margin-top:8px">
+      <label class="muted">Sign-up deadline</label>
+      <input type="datetime-local" style="width:auto" value="${localInputValue(c.deadline)}" onchange="contestSet('${m.id}','deadline',this.value)">
+      ${open?`<span class="pill done">open</span><button class="btn ghost small" onclick="contestSet('${m.id}','closeNow')">Close now</button>`:'<span class="pill absent">closed</span> <span class="muted">set a later time to reopen</span>'}
+    </div>`:`<div class="small" style="margin-top:6px">${c.names.map(n=>esc(n)+' Contest').join(' · ')} — deadline ${esc(fmtDeadline(c.deadline))} ${open?'<span class="pill done">open</span>':'<span class="pill absent">closed</span>'}</div>`}
+    ${c.names.map(n=>{
+      const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1);
+      return `<div style="margin-top:10px"><b class="small">${esc(n)} Contest</b> <span class="muted small">(${list.length})</span>
+        ${list.length?list.map((x,i)=>{const mem=memberById(x.profile_id);return `<div class="small" style="padding:2px 0">${i+1}. ${esc(mem?titledName(mem):'(removed member)')}
+          <span class="muted">· ${esc(fmtDeadline(x.created_at))}</span></div>`;}).join(''):'<div class="small muted">nobody yet</div>'}</div>`;
+    }).join('')}
+    <div class="small muted" style="margin-top:8px">Assign the other contest roles (Chief Judge, Timers, Counters…) from the role slots above. Members can't book them on this meeting.</div>
+  </div>`;
+}
+
 /* ---- anonymous backup speakers ----
    A member can stand by to speak if a speaker drops out. Kept in its own
    table (speaker_backups) whose database rules show a member only their own
@@ -2506,6 +2633,7 @@ async function myBook(mid,key,btn){
   {
     const mT=state.meetings.find(x=>x.id===mid);
     if(mT&&slotBlocked(mT,key)){ toast('This role is reserved for this meeting — the officers will assign it.'); return; }
+    if(mT&&contestOf(mT)&&S.signupsOn){ toast('This is a contest meeting — the officers assign the roles.'); render(); return; }
     const smc=mT?sameMeetingConflict(me.profileId,key.split('|')[0],mT):null;
     if(smc){ toast(`You're already ${roleNameById(ridOf(smc))} in this meeting — one turn of a role per meeting. An officer can double you up if the club needs it.`); return; }
     const gclash=mT?gapConflict(me.profileId,key.split('|')[0],mT.date,mid):null;
@@ -2898,6 +3026,7 @@ function meetingBookingCard(m){
       <button class="btn ghost small" onclick="cancelMeeting('${m.id}')">Cancel meeting</button>
       ${isFull?`<button class="btn ghost small" onclick="shiftOpen('${m.id}')" title="This meeting becomes a special one: move its bookings forward to later meetings">⏭ Shift bookings…</button>`:''}
       ${specialBtn(m)}
+      ${contestBtn(m)}
     </div>
     <div class="row small" style="margin-top:8px;padding:6px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px">
       <span class="muted">This meeting:</span>
@@ -2949,6 +3078,7 @@ function meetingBookingCard(m){
     ${orphans.length?`<div class="warnline">📎 Booked on ${orphans.length} slot${orphans.length>1?'s':''} this meeting no longer has:
       ${orphans.map(o=>esc(o.name)+' ('+esc(roleNameById(ridOf(o.key)))+')').join(', ')}
       <button class="btn ghost small" onclick="releaseOrphans('${m.id}')">Release</button></div>`:''}
+    ${contestAdminHtml(m)}
     ${nSpk?backupAdminHtml(m):''}
   </div>`;
 }
@@ -3832,6 +3962,9 @@ function openRolesMessage(mid){
   const filled=slotListFor(m).filter(s=>{const a=asg[s.key];return a&&a.memberId&&memberById(a.memberId);})
     .map(s=>{const a=asg[s.key];return `• ${s.label}: ${titledName(memberById(a.memberId))}${(a.durationMin||0)>=LONG_MIN?` (⏱ ${a.durationMin} min)`:''}`;});
   const booked=filled.length?`\n\n*Already booked — your reminder:*\n`+filled.join('\n'):'';
+  const ct=contestOf(m);
+  if(ct&&S.signupsOn)return head+`\n\n🏆 *Contest meeting:* ${ct.names.map(n=>n+' Contest').join(' · ')}`
+    +(contestOpen(m)?`\nWant to compete? Sign up in the app by *${fmtDeadline(ct.deadline)}* 👇\n${APP_URL}`:'\nSign-ups are closed — the line-up follows.');
   if(!open.length)return head+`\n\nEvery role is booked — see you there! 🎉`+booked+nudges;
   return head+`\n\nThese roles are still open:\n`+open.map(s=>`• ${s.label}`).join('\n')+booked+nudges
     +`\n\nFirst come, first served — book yours in the app or via the link attached 👇\n${APP_URL}`;
@@ -6744,6 +6877,7 @@ async function doReload(){
   S.awards=rest.awards; S.goals=rest.goals;
   S.birthdayChanges=rest.birthdayChanges||[]; S.suggestions=rest.suggestions||[];
   S.backupsOn=Array.isArray(rest.backups); S.backups=rest.backups||[];
+  S.signupsOn=Array.isArray(rest.signups); S.signups=rest.signups||[];
   S.dcp={}; for(const r of rest.dcpRows)S.dcp[r.year]=r.data;
   S.agendas={}; for(const r of rest.agendaRows)S.agendas[r.meeting_id]=r.data;
   const firstAgendas=!agendasLoaded;
@@ -7064,7 +7198,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,

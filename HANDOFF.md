@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=152**.
+   every deploy or browsers serve the old `app.js`. Currently **v=153**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v152, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v153, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -95,6 +95,10 @@ backups and alerts (`push-and-backup-setup.txt`). The setup sheet holds the VAPI
 key — never copy it into this repo.
 
 ## Outstanding — needs the user, not code
+
+- **Run `migrations/2026-11-30-contest-signups.sql`** (table `contest_signups`). Until then the
+  "🏆 Make contest meeting" button does not appear. Planned use: Dec 12 Table Topics + Evaluation,
+  Dec 19 Humorous Speech, Dec 26 International Speech.
 
 - **Run `migrations/2026-11-24-announce-winners.sql`** (adds `polls.announced`). Until then
   winners show to members the moment a poll closes, as before.
@@ -187,6 +191,20 @@ key — never copy it into this repo.
   set it and rehearse the messy case (slow entry included: every call in the chain waits).
 - **Test the messy case, not the tidy one.** Three fixes came back because the demo sheet had keys
   and the club's did not. The club's saved agendas predate most of these features.
+
+## Added 2026-11-30 — contest meetings: members sign up instead of booking (v153)
+
+VPE (full admin) presses "🏆 Make contest meeting" on a meeting card → `config.contest =
+{names, deadline}` (`contestStart/contestSet/contestStop`; default deadline = 3 days before, 9 pm).
+Ticks pick contests from `CONTEST_TYPES`; datetime input moves the deadline; "Close now"; "Back to
+normal roles". Members' Book tab shows `contestMemberHtml` INSTEAD of the role grid (and `myBook`
+refuses) — "✋ Enter the X Contest" / Withdraw until the deadline. Sign-ups live in table
+`contest_signups` (pk meeting+member+contest), private like speaker_backups; RLS `contest_open()`
+blocks member inserts/deletes after the deadline (tested on PGlite, 10 checks). Officer card shows the
+list per contest in sign-up order + "📋 Copy sign-ups" (WhatsApp). Officers still assign the other
+roles from the normal slots. Open-roles message on a contest meeting says "sign up by …" instead.
+Not realtime (officers see new sign-ups on refresh). Members only see meetings inside their booking
+horizon, so a later contest date appears for them when it comes into range.
 
 ## Added 2026-11-24 — DTM title (v152)
 
