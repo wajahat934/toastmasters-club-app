@@ -3,7 +3,7 @@
 --
 -- On a contest meeting (set up by the VPE on the meeting card) members do not
 -- book roles; they sign up for the contests they want to enter. One row per
--- member per contest. A member sees and changes only their own rows, and only
+-- member per contest. Every member can see the entrants; a member changes only their own rows, and only
 -- before the meeting's deadline (meetings.config.contest.deadline). Officers
 -- see and change all of them, any time.
 
@@ -27,8 +27,9 @@ drop policy if exists signups_read   on contest_signups;
 drop policy if exists signups_add    on contest_signups;
 drop policy if exists signups_remove on contest_signups;
 
+-- (updated 2026-11-30: every approved member can see the entrants)
 create policy signups_read on contest_signups for select
-  using (profile_id = my_profile_id() or is_admin());
+  using (is_approved());
 create policy signups_add on contest_signups for insert
   with check ((profile_id = my_profile_id() and is_approved() and contest_open(meeting_id)) or is_admin());
 create policy signups_remove on contest_signups for delete

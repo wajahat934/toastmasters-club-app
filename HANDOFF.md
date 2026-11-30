@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=156**.
+   every deploy or browsers serve the old `app.js`. Currently **v=157**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v156, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v157, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -95,6 +95,10 @@ backups and alerts (`push-and-backup-setup.txt`). The setup sheet holds the VAPI
 key — never copy it into this repo.
 
 ## Outstanding — needs the user, not code
+
+- **Run `migrations/2026-11-30-contest-signups-public.sql`** (owner asked: every member sees the
+  contest entrants). Until then a member's phone only receives their own sign-up rows, so the
+  "Entered so far" list on their contest card shows just them.
 
 - **Run `migrations/2026-11-30-contest-signups.sql`** (table `contest_signups`). Until then the
   "🏆 Make contest meeting" button does not appear. Planned use: Dec 12 Table Topics + Evaluation,
@@ -198,7 +202,8 @@ key — never copy it into this repo.
 (`CONTEST_MIN_LEVEL`, completed level from records); every other contest open to all.
 `contestEligible` gates the member's button (🔒 note showing their recorded level) and `contestJoin`;
 VPE ticks show "(Level 2+)"; the officer list flags anyone below the level. App-only — the database
-does not check levels (pathways live in jsonb). Sign-ups stay private: members see only their own.
+does not check levels (pathways live in jsonb). v157: entrants are PUBLIC to approved members (RLS
+`signups_read` = is_approved(), public migration) and listed under "Entered so far" on the member card.
 
 ## Changed 2026-11-30 — members see 4 meetings ahead; VPE can hide a meeting (v154)
 

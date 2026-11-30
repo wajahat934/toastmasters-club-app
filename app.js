@@ -2356,8 +2356,9 @@ function viewBook(){
    Members then see a sign-up card INSTEAD of the role grid and enter the
    contests they want, until the deadline (the database enforces it too —
    migration 2026-11-30-contest-signups.sql). Other contest roles are assigned
-   by the officers from the normal meeting card. Sign-ups are private like
-   backup speakers: a member sees only their own. */
+   by the officers from the normal meeting card. Every member can see who has
+   entered (owner's call; migration 2026-11-30-contest-signups-public.sql —
+   before it runs, a member's phone only receives their own rows). */
 const CONTEST_TYPES=['Table Topics','Evaluation','Humorous Speech','International Speech','Tall Tales','Video Speech'];
 /* club rule (Nov 2026): the PREPARED speech contest (International Speech)
    is only for members who have COMPLETED Level 2 (any path) — currentLevel()
@@ -2397,6 +2398,13 @@ function contestMemberHtml(m){
            <button class="btn ghost small" onclick="contestLeave('${m.id}','${esc(n)}')">Withdraw</button></div>`
         :`<button class="btn backupbtn" style="margin-top:6px" onclick="contestJoin('${m.id}','${esc(n)}')">✋ Enter the ${esc(n)} Contest</button>`;
     }).join('')}
+    <div class="small" style="margin-top:12px;border-top:1px solid var(--gold);padding-top:8px"><b>Entered so far</b>
+      ${c.names.map(n=>{
+        const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1)
+          .map(x=>memberById(x.profile_id)).filter(Boolean);
+        return `<div style="margin-top:4px">${esc(n)} Contest <span class="muted">(${list.length})</span>: ${list.length?list.map(x=>x.id===me.profileId?'<b>You</b>':esc(titledName(x))).join(', '):'<span class="muted">nobody yet</span>'}</div>`;
+      }).join('')}
+    </div>
     ${myRoles.length?`<div class="small" style="margin-top:10px">Your role${myRoles.length>1?'s':''} at this meeting: <b>${myRoles.map(esc).join(', ')}</b></div>`:''}
   </div>`;
 }
