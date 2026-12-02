@@ -1150,7 +1150,7 @@ function render(){
     (id==='practice'?'<span class="tabbreak"></span>':'')+
     `<button class="${tab===id?'on':''}${id==='practice'?' practice':''}" onclick="setTab('${id}')">${label}</button>`).join('');
   const main=document.getElementById('main');
-  if(tab==='schedule')main.innerHTML=noticesHtml()+winnersBoardHtml()+annManagerHtml()+viewSchedule();
+  if(tab==='schedule')main.innerHTML=noticesHtml()+winnersBoardHtml()+myContestsHtml()+annManagerHtml()+viewSchedule();
   else if(tab==='agenda'){
     /* the saved agendas are the LAST data to arrive (heaviest, and never in
        the instant-open snapshot). Mounting before they land regenerated the
@@ -2413,6 +2413,15 @@ function contestMemberHtml(m){
     </div>
     ${myRoles.length?`<div class="small" style="margin-top:10px">Your role${myRoles.length>1?'s':''} at this meeting: <b>${myRoles.map(esc).join(', ')}</b></div>`:''}
   </div>`;
+}
+/* officers and admins have no Book tab, so they get the same member card at
+   the top of Roles & Meetings to enter a contest themselves (owner, Dec 2026) */
+function myContestsHtml(){
+  if(!S.signupsOn||!me)return '';
+  const ms=memberMeetings().filter(m=>contestOf(m));
+  return ms.map(m=>`<div class="card"><h3 style="margin:0">🏆 Enter a contest yourself — ${fmtDate(m.date)}</h3>
+    <div class="small muted">Same card members see. The full sign-up list is on the meeting card below.</div>
+    ${contestMemberHtml(m)}</div>`).join('');
 }
 let contestBusy=new Set();
 function contestJoin(mid,name){
