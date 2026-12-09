@@ -5573,6 +5573,7 @@ const AgendaApp=(function(){
             <li><b><span data-k="fp_tmod">TMOD</span>:</b> <span contenteditable="true" data-fp="tmod">—</span></li>
             <li><b><span data-k="fp_ttm">TT Master</span>:</b> <span contenteditable="true" data-fp="ttm">—</span></li>
             <li><b><span data-k="fp_spk">Speakers</span>:</b> <span contenteditable="true" data-fp="spk">—</span></li>
+            <li class="fpcon" style="display:none"><b>🏆 Contests:</b> <span id="agFpCon"></span></li>
             <li><b><span data-k="fp_ge">General Evaluator</span>:</b> <span contenteditable="true" data-fp="ge">—</span></li>
           </ul></div>
         </div>
@@ -6262,10 +6263,14 @@ const AgendaApp=(function(){
     while(cur>spkSlots){ rows.splice(rows.map(r=>r.kind).lastIndexOf('speaker'),1); cur--; }
     syncEvaluators();
     let si=0,ei=0;
+    /* "Fill from bookings" overwrites: a slot that is open (booking released)
+       goes back to TBD instead of keeping the last name (owner, Dec 2026).
+       The edu talk row and the composite Q&A line keep hand-typed guests. */
+    const BLANK=agT('p_blank','TBD');
     for(const b of blocks){ if(b.type==='break')continue;
       for(const r of b.rows){
         if(r.fill==='spk'){
-          if(map.spk[si])r.who=map.spk[si];
+          r.who=map.spk[si]||BLANK;
           /* a long-format booking (⏱ 15m) carries its length onto the sheet —
              it used to fill the name only and print a standard 5–7 slot.
              autoDur marks a length the booking set, so a later standard
@@ -6275,14 +6280,15 @@ const AgendaApp=(function(){
           else if(r.autoDur){ r.preset='std'; r.dur=AG_PRESETS.std.dur; delete r.autoDur; r.autoMode=undefined; }
           si++;
         }
-        else if(r.fill==='eval'){ const n=r.n!=null?r.n:ei; if(map.eval[n])r.who=map.eval[n]; ei++; }
+        else if(r.fill==='eval'){ const n=r.n!=null?r.n:ei; r.who=map.eval[n]||BLANK; ei++; }
         /* composite Q&A line: only rewritten once a session speaker is booked,
            so a hand-typed guest name is never clobbered by a blank */
         else if(r.fill==='eduQa'){ if(map.edu)r.who=map.edu+' &amp; '+eduTmod(); }
-        else if(r.fill&&map[r.fill])r.who=map[r.fill];
+        else if(r.fill==='edu'){ if(map.edu)r.who=map.edu; }
+        else if(r.fill&&r.fill in map)r.who=map[r.fill]||BLANK;
       }
     }
-    document.querySelectorAll('#agSheet [data-sup]').forEach(el=>{ const v=map[el.dataset.sup]; if(v)el.innerText=v; });
+    document.querySelectorAll('#agSheet [data-sup]').forEach(el=>{ el.innerText=map[el.dataset.sup]||BLANK; });
     placeSupRoles(m);
     if(m.theme)g('agTheme').innerText=m.theme;
     if(m.wod&&m.wod.word)g('agWodWord').innerText='“'+m.wod.word.replace(/^[\s"“”']+|[\s"“”']+$/g,'')+'”';
@@ -6307,6 +6313,17 @@ const AgendaApp=(function(){
           if(el.dataset.fp==='spk')li.style.display=speakersFor(nm)>0?'':'none';
         }
       });
+      /* a contest meeting next: list its contests (with entrants so far)
+         instead of the TT Master and Speakers lines, which members can't book */
+      const ct=(typeof contestOf==='function'&&S.signupsOn)?contestOf(nm):null;
+      const con=document.querySelector('#agSheet .fpcon');
+      if(con){
+        con.style.display=ct?'':'none';
+        if(ct){
+          g('agFpCon').textContent=ct.names.map(n=>`${n} (${contestEntrants(nm.id,n).length})`).join(' · ');
+          document.querySelectorAll('#agSheet [data-fp="ttm"],#agSheet [data-fp="spk"]').forEach(el=>{ const li=el.closest('li'); if(li)li.style.display='none'; });
+        }
+      }
     }
   }
   /* The Supporting Roles panel is fixed markup, so a role the club removed
