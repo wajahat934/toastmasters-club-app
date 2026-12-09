@@ -6791,19 +6791,23 @@ const AgendaApp=(function(){
       const ev=()=>({kind:'evaluator',fill:'eval',who:P,dur:3});
       return [
         {type:'session',id:'opening',k:'s_pr_open',title:'Opening',rows:[
-          {k:'r_pr_welcome',act:'Welcome &amp; Purpose of the Practice <span class="role-note">(timing signals explained)</span>',fill:'tmod',who:P,dur:5}]},
+          {k:'r_call',act:agT('r_call','Call to Order by SAA'),fill:'saa',who:P,dur:2},
+          {k:'r_pr_po',act:'Presidential Address',fill:'po',who:P,dur:3},
+          {k:'r_pr_welcome',act:'Host: Welcome &amp; Purpose of the Practice <span class="role-note">(timing signals explained)</span>',fill:'tmod',who:P,dur:5}]},
         {type:'session',id:'tt',k:'s_pr_tt',title:'Table Topics Practice',rows:[
+          {k:'r_pr_ttHost',act:'Host opens Table Topics',fill:'tmod',who:P,dur:1},
           {k:'r_pr_tt',act:'Table Topics <span class="role-note">(5 selected speakers: 1 – 2 min each)</span>',who:'Selected Speakers',dur:14,autoMode:'manual',lights:['1','1.5','2']}]},
         {type:'break',dur:10,label:'☕ Break — evaluators complete their ballots'},
         {type:'session',id:'speech',k:'s_pr_speech',title:'Prepared Speech Practice <span class="role-note">(Humorous &amp; International)</span>',rows:[spk(),spk(),spk(),spk(),spk()]},
         {type:'session',id:'eval',k:'s_pr_eval',title:'Ballot-based Evaluations <span class="role-note">(with scores)</span>',rows:[
+          {k:'r_pr_evHost',act:'Host opens the Evaluation Session',fill:'tmod',who:P,dur:1},
           {kind:'tteval',k:'r_tteval',fill:'tte',act:agT('r_tteval','Table Topics Evaluator'),who:P,dur:3},ev(),ev(),ev(),ev(),ev()]},
         {type:'session',id:'awards',k:'s_pr_close',title:'Closing',rows:[
           {k:'r_pr_wrap',act:'Wrap-up &amp; Contest Reminders',fill:'tmod',who:P,dur:5}]}
       ];
     }
     g('agPractice').addEventListener('click',()=>{
-      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: host opening, 5 prepared speeches, break, Table Topics practice, then ballot-based evaluations (3 min each). No tag roles.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: book the host as TMOD, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return;
+      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: SAA, Presidential Address, host opening, 5 prepared speeches, break, host + Table Topics practice, host + ballot-based evaluations (3 min each). No tag roles.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: SAA, Presiding Officer, the host as TMOD, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return;
       const m=state.meetings.find(x=>x.id===mid);
       if(m){
         const cfg={...(m.config||{}),speakers:5,speechFirst:true};

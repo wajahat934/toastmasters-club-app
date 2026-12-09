@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=165**.
+   every deploy or browsers serve the old `app.js`. Currently **v=166**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v165, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v166, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -218,9 +218,10 @@ Screen-level only (a member's own booking on a hidden meeting still shows on My 
 
 ## Added 2026-12-09 — 🎯 Contest practice agenda layout (v165)
 
-Agenda toolbar button `agPractice` → `practiceBlocks()` (inside AgendaApp): Opening (host = TMOD fill,
-5) · Table Topics block (one manual 14-min row, "Selected Speakers") · break 10 ("evaluators complete
-their ballots") · speech block (5 speakers) · eval block (TT evaluator + 5 evaluators, 3 min each) ·
+Agenda toolbar button `agPractice` → `practiceBlocks()` (inside AgendaApp): Opening (v166: SAA `r_call` 2,
+Presidential Address `r_pr_po` fill po 3 — NOT r_poAddr, placePoRows deletes those — host = TMOD fill 5) · Table Topics block (v166: "Host opens Table Topics" TMOD 1 + one manual 14-min row, "Selected Speakers") · break 10 ("evaluators complete
+their ballots") · speech block (5 speakers) · eval block (v166: "Host opens the Evaluation Session" TMOD 1 + 5 evaluators + TT evaluator, 3 min each;
+host row wording avoids "introduction" so placeIntroRow leaves it alone) ·
 Closing (TMOD, 5). Uses the STANDARD block ids, so applyBookings/syncEvaluators/placeTTEvalRow work;
 the click also quietly sets the meeting's config to speakers 5 + speechFirst (swapOrder puts the
 speeches before the break, TT after; TT evaluator lands after the speech evaluators) and clears
