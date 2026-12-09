@@ -6314,14 +6314,15 @@ const AgendaApp=(function(){
         }
       });
       /* a contest meeting next: list its contests (with entrants so far)
-         instead of the TT Master and Speakers lines, which members can't book */
+         instead of the usual lines — no TMOD, TT Master, Speakers or GE at a
+         contest (owner, Dec 2026) */
       const ct=(typeof contestOf==='function'&&S.signupsOn)?contestOf(nm):null;
       const con=document.querySelector('#agSheet .fpcon');
       if(con){
         con.style.display=ct?'':'none';
         if(ct){
           g('agFpCon').textContent=ct.names.map(n=>`${n} (${contestEntrants(nm.id,n).length})`).join(' · ');
-          document.querySelectorAll('#agSheet [data-fp="ttm"],#agSheet [data-fp="spk"]').forEach(el=>{ const li=el.closest('li'); if(li)li.style.display='none'; });
+          document.querySelectorAll('#agSheet [data-fp]').forEach(el=>{ const li=el.closest('li'); if(li)li.style.display='none'; });
         }
       }
     }
