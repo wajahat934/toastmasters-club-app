@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=164**.
+   every deploy or browsers serve the old `app.js`. Currently **v=165**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v164, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v165, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -215,6 +215,17 @@ members" / "👁 Show to members" on each meeting card (`toggleHidden`, `config.
 pill on the card). Member-facing lists use `memberMeetings(n)` = the next n VISIBLE meetings (Book
 tab, long-speech jump), so hiding one brings the next into view; `myBook` refuses a hidden meeting.
 Screen-level only (a member's own booking on a hidden meeting still shows on My Profile).
+
+## Added 2026-12-09 — 🎯 Contest practice agenda layout (v165)
+
+Agenda toolbar button `agPractice` → `practiceBlocks()` (inside AgendaApp): Opening (host = TMOD fill,
+5) · Table Topics block (one manual 14-min row, "Selected Speakers") · break 10 ("evaluators complete
+their ballots") · speech block (5 speakers) · eval block (TT evaluator + 5 evaluators, 3 min each) ·
+Closing (TMOD, 5). Uses the STANDARD block ids, so applyBookings/syncEvaluators/placeTTEvalRow work;
+the click also quietly sets the meeting's config to speakers 5 + speechFirst (swapOrder puts the
+speeches before the break, TT after; TT evaluator lands after the speech evaluators) and clears
+tt:false. Buffers 1/1/0. Owner's format for the 12 Dec 2026 practice; no tag roles, no awards.
+Planner/format pages for the Dec contests are Claude artifacts (not in the repo).
 
 ## Added 2026-11-30 — contest meetings: members sign up instead of booking (v153)
 

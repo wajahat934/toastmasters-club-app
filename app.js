@@ -5512,6 +5512,7 @@ const AgendaApp=(function(){
         <button class="btn ghost small" id="agPkKit" style="display:none" title="Add the National Anthem, Milli Naghma and a Quiz in the usual places">🇵🇰 Independence Day layout</button>
         <button class="btn ghost small" id="agTplSave" title="Every NEW meeting's agenda will start from this sheet's timings, line order and start time">⭐ Save as standard layout</button>
         <button class="btn ghost small" id="agTplUse" title="Replace this meeting's layout with the standard one, then refill the names from bookings">⭐ Use standard layout</button>
+        <button class="btn ghost small" id="agPractice" title="Contest practice meeting: host, prepared speeches, break, Table Topics, ballot-based evaluations. No tag roles.">🎯 Contest practice layout</button>
       </div>
       <p class="small muted" style="margin:8px 0 0">Role players fill automatically from the meeting's bookings. Click any text on the sheet to edit — changes save per meeting for all admins. The PDF auto-scales to one A4 page.</p>
     </div>
@@ -6775,6 +6776,50 @@ const AgendaApp=(function(){
       agUrdu=g('agUr').checked; applyLanguage();
       agRender(); updateDates();
       toast('Standard layout applied');
+    });
+    /* 🎯 Contest practice (Dec 2026, owner's format): one meeting host (the
+       TMOD booking), 5 prepared speeches, a break in which evaluators finish
+       their ballots, 5 pre-selected Table Topics speakers, then ballot-based
+       evaluations of 3 min each (TT evaluator included). No tag roles, no
+       awards. Built on the standard block ids, so speakers/evaluators fill
+       from the bookings and the speeches-first order puts the speeches before
+       the break. Sets the meeting to 5 speakers, Table Topics on and
+       speeches first — quietly, so the sheet is not remounted. */
+    function practiceBlocks(){
+      const P=agT('p_blank','TBD');
+      const spk=()=>({kind:'speaker',fill:'spk',who:P,preset:'std',dur:7});
+      const ev=()=>({kind:'evaluator',fill:'eval',who:P,dur:3});
+      return [
+        {type:'session',id:'opening',k:'s_pr_open',title:'Opening',rows:[
+          {k:'r_pr_welcome',act:'Welcome &amp; Purpose of the Practice <span class="role-note">(timing signals explained)</span>',fill:'tmod',who:P,dur:5}]},
+        {type:'session',id:'tt',k:'s_pr_tt',title:'Table Topics Practice',rows:[
+          {k:'r_pr_tt',act:'Table Topics <span class="role-note">(5 selected speakers: 1 – 2 min each)</span>',who:'Selected Speakers',dur:14,autoMode:'manual',lights:['1','1.5','2']}]},
+        {type:'break',dur:10,label:'☕ Break — evaluators complete their ballots'},
+        {type:'session',id:'speech',k:'s_pr_speech',title:'Prepared Speech Practice <span class="role-note">(Humorous &amp; International)</span>',rows:[spk(),spk(),spk(),spk(),spk()]},
+        {type:'session',id:'eval',k:'s_pr_eval',title:'Ballot-based Evaluations <span class="role-note">(with scores)</span>',rows:[
+          {kind:'tteval',k:'r_tteval',fill:'tte',act:agT('r_tteval','Table Topics Evaluator'),who:P,dur:3},ev(),ev(),ev(),ev(),ev()]},
+        {type:'session',id:'awards',k:'s_pr_close',title:'Closing',rows:[
+          {k:'r_pr_wrap',act:'Wrap-up &amp; Contest Reminders',fill:'tmod',who:P,dur:5}]}
+      ];
+    }
+    g('agPractice').addEventListener('click',()=>{
+      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: host opening, 5 prepared speeches, break, Table Topics practice, then ballot-based evaluations (3 min each). No tag roles.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: book the host as TMOD, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return;
+      const m=state.meetings.find(x=>x.id===mid);
+      if(m){
+        const cfg={...(m.config||{}),speakers:5,speechFirst:true};
+        if(cfg.tt===false)delete cfg.tt;
+        m.config=cfg;
+        const row=S.meetings.find(x=>x.id===mid); if(row)row.config=cfg;
+        sync(api.updateMeeting(mid,{config:cfg}));
+        rebuild();
+      }
+      blocks=practiceBlocks();
+      g('agBuf').value=1; g('agBufE').value=1; g('agBufO').value=0;
+      ensureEduBlock(); applyBookings();
+      placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
+      agUrdu=g('agUr').checked; applyLanguage();
+      agRender(); updateDates(); queueAgSave();
+      toast('Contest practice layout applied');
     });
     g('agUr').addEventListener('change',()=>{ agUrdu=g('agUr').checked; applyLanguage(); agRender(); queueAgSave(); });
     g('agJoint').addEventListener('change',()=>{ applyJoint(true); agRender(); queueAgSave(); });
