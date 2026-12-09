@@ -5495,6 +5495,7 @@ const AgendaApp=(function(){
         <label title="Render this agenda in Urdu, right to left">اردو Urdu <input type="checkbox" id="agUr"></label>
         <!-- the joint layout is now chosen from the 🎨 template list; the box stays (hidden) as its saved state -->
         <label style="display:none">🤝 Joint meeting <input type="checkbox" id="agJoint"></label>
+        <label style="display:none">🎯 Contest practice <input type="checkbox" id="agPrac"></label>
         <label title="Transition minutes after each prepared speech">🚶 Speech buffer <input type="number" id="agBuf" value="1" min="0" step="0.5"></label>
         <label title="Transition minutes after each evaluation">🚶 Eval buffer <input type="number" id="agBufE" value="1" min="0" step="0.5"></label>
         <label title="Transition minutes after each item in the Opening Session">🚶 Opening buffer <input type="number" id="agBufO" value="0" min="0" step="0.5"></label>
@@ -5951,6 +5952,10 @@ const AgendaApp=(function(){
   function makeEditable(el,fn){ el.contentEditable='true'; el.addEventListener('input',fn); }
   function agRender(){
     const body=g('agBody'); if(!body)return;
+    /* 🎯 practice sheets have no tag roles except one Timer: the other
+       Supporting Roles boxes and the Word of the Day are hidden (not removed —
+       their text is saved by position) */
+    { const sh=g('agSheet'), pc=g('agPrac'); if(sh&&pc)sh.classList.toggle('practice',pc.checked); }
     body.innerHTML='';
     orderedBlocks().forEach(block=>{
       if(block.type==='break'){
@@ -6352,7 +6357,7 @@ const AgendaApp=(function(){
               buf:g('agBuf').value,bufE:g('agBufE').value,bufO:g('agBufO').value,
               tt:g('agTT').checked,sp:g('agSp').checked,
               swap:g('agSwap').checked,jr:g('agJr').checked,urdu:g('agUr').checked,theme:g('agTheme2').value,
-              joint:g('agJoint').checked},
+              joint:g('agJoint').checked,practice:g('agPrac').checked},
       texts:staticEditables().map(el=>el.innerHTML),
       camText:(document.querySelector('#agSheet [data-sup="cam"]')||{innerHTML:null}).innerHTML,
       jointText:(document.querySelector('#agSheet .jointhead')||{innerHTML:null}).innerHTML,
@@ -6387,6 +6392,7 @@ const AgendaApp=(function(){
       if(i.jr!=null)g('agJr').checked=i.jr;
       if(i.urdu!=null){ g('agUr').checked=i.urdu; agUrdu=!!i.urdu; }
       g('agJoint').checked=!!i.joint;
+      g('agPrac').checked=!!i.practice;
       if(i.theme!=null){ g('agTheme2').value=i.theme; sheetTheme=i.theme||''; }
       const els=staticEditables();
       (st.texts||[]).forEach((h,idx)=>{ if(els[idx]!=null&&h!=null)els[idx].innerHTML=h; });
@@ -6662,6 +6668,7 @@ const AgendaApp=(function(){
     const m=state.meetings.find(x=>x.id===mid);
     const saved=state.agendas&&state.agendas[mid];
     blocks=agDefaultBlocks(); agChecks={};
+    g('agPrac').checked=false;
     if(saved){ applyAgState(saved); }
     else{
       const tpl=agTemplate(); if(tpl)useTemplate(tpl);
@@ -6771,7 +6778,7 @@ const AgendaApp=(function(){
       const t=agTemplate();
       if(!t){ toast('No standard layout yet — set up a sheet and press ⭐ Save as standard layout'); return; }
       if(!confirm('Replace this meeting\'s layout with the standard one?\n\nTimings and line order on this sheet will change. Names are refilled from the bookings.'))return;
-      useTemplate(t); ensureEduBlock(); applyBookings();
+      useTemplate(t); g('agPrac').checked=false; ensureEduBlock(); applyBookings();
       placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
       agUrdu=g('agUr').checked; applyLanguage();
       agRender(); updateDates();
@@ -6797,7 +6804,7 @@ const AgendaApp=(function(){
         {type:'session',id:'tt',k:'s_pr_tt',title:'Table Topics Practice',rows:[
           {k:'r_pr_ttHost',act:'Host opens Table Topics',fill:'tmod',who:P,dur:1},
           {k:'r_pr_tt',act:'Table Topics <span class="role-note">(5 selected speakers: 1 – 2 min each)</span>',who:'Selected Speakers',dur:14,autoMode:'manual',lights:['1','1.5','2']}]},
-        {type:'break',dur:10,label:'☕ Break — evaluators complete their ballots'},
+        {type:'break',dur:20,label:'☕ Break — evaluators complete their ballots'},
         {type:'session',id:'speech',k:'s_pr_speech',title:'Prepared Speech Practice <span class="role-note">(Humorous &amp; International)</span>',rows:[spk(),spk(),spk(),spk(),spk()]},
         {type:'session',id:'eval',k:'s_pr_eval',title:'Ballot-based Evaluations <span class="role-note">(with scores)</span>',rows:[
           {k:'r_pr_evHost',act:'Host opens the Evaluation Session',fill:'tmod',who:P,dur:1},
@@ -6808,7 +6815,7 @@ const AgendaApp=(function(){
       ];
     }
     g('agPractice').addEventListener('click',()=>{
-      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: SAA, Presidential Address, host opening, 5 prepared speeches, break, host + Table Topics practice, host + ballot-based evaluations (3 min each). No tag roles.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: SAA, Presiding Officer, the host as TMOD, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return;
+      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: SAA, Presidential Address, host opening, 5 prepared speeches, 20-min break, host + Table Topics practice, host + ballot-based evaluations (3 min each), group photo. No tag roles except one Timer: the other supporting roles and the Word of the Day are hidden.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: SAA, Presiding Officer, the host as TMOD, the Timer, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return;
       const m=state.meetings.find(x=>x.id===mid);
       if(m){
         const cfg={...(m.config||{}),speakers:5,speechFirst:true};
@@ -6818,7 +6825,7 @@ const AgendaApp=(function(){
         sync(api.updateMeeting(mid,{config:cfg}));
         rebuild();
       }
-      blocks=practiceBlocks();
+      blocks=practiceBlocks(); g('agPrac').checked=true;
       g('agBuf').value=1; g('agBufE').value=1; g('agBufO').value=0;
       ensureEduBlock(); applyBookings();
       placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
