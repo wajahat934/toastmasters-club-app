@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=168**.
+   every deploy or browsers serve the old `app.js`. Currently **v=169**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -35,7 +35,7 @@
 
 ## Start here — state as of 2026-11-24
 
-**Live at v168, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v169, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
@@ -226,7 +226,12 @@ Closing (TMOD, 5; v167: + Group Picture `r_photo` 1).
 v168: break 20 min; sheets made with the button carry `inputs.practice` (hidden checkbox `agPrac`, reset in
 loadMeeting, cleared by "⭐ Use standard layout") → class `practice` on #agSheet (set in agRender) hides
 the Word of the Day and every Supporting Roles box except the Timer (CSS `:has([data-sup=timer])`).
-Hidden, never removed — staticEditables are positional. Uses the STANDARD block ids, so applyBookings/syncEvaluators/placeTTEvalRow work;
+Hidden, never removed — staticEditables are positional.
+v169: the button is gone — "🎯 Contest practice" is an option in the 🎨 template list (`agTheme2` value
+`practice`). Choosing it runs `applyPracticeLayout()` ONCE (confirm; declining reverts the list); "Fill from
+bookings" and edited minutes keep the layout (applyBookings only refreshes names). Leaving it (any other
+option) asks, then restores the standard layout (`agTemplate()` or defaults) and clears agPrac. Sheets made
+with the v165-168 button (practice tick, no theme) show the option on load. Uses the STANDARD block ids, so applyBookings/syncEvaluators/placeTTEvalRow work;
 the click also quietly sets the meeting's config to speakers 5 + speechFirst (swapOrder puts the
 speeches before the break, TT after; TT evaluator lands after the speech evaluators) and clears
 tt:false. Buffers 1/1/0. Owner's format for the 12 Dec 2026 practice; no tag roles, no awards.

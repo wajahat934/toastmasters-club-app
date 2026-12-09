@@ -5509,11 +5509,11 @@ const AgendaApp=(function(){
           <option value="">Standard</option>
           <option value="pk">🇵🇰 Independence Day</option>
           <option value="joint">🤝 Joint Meeting</option>
+          <option value="practice">🎯 Contest practice</option>
         </select></label>
         <button class="btn ghost small" id="agPkKit" style="display:none" title="Add the National Anthem, Milli Naghma and a Quiz in the usual places">🇵🇰 Independence Day layout</button>
         <button class="btn ghost small" id="agTplSave" title="Every NEW meeting's agenda will start from this sheet's timings, line order and start time">⭐ Save as standard layout</button>
         <button class="btn ghost small" id="agTplUse" title="Replace this meeting's layout with the standard one, then refill the names from bookings">⭐ Use standard layout</button>
-        <button class="btn ghost small" id="agPractice" title="Contest practice meeting: host, prepared speeches, break, Table Topics, ballot-based evaluations. No tag roles.">🎯 Contest practice layout</button>
       </div>
       <p class="small muted" style="margin:8px 0 0">Role players fill automatically from the meeting's bookings. Click any text on the sheet to edit — changes save per meeting for all admins. The PDF auto-scales to one A4 page.</p>
     </div>
@@ -5842,7 +5842,7 @@ const AgendaApp=(function(){
   }
   function applyTheme(){
     const sheet=g('agSheet'); if(!sheet)return;
-    sheet.classList.remove('theme-pk','theme-joint');
+    sheet.classList.remove('theme-pk','theme-joint','theme-practice');
     if(sheetTheme)sheet.classList.add('theme-'+sheetTheme);
   }
   /* Drops the three Independence Day items into sensible places: the anthem
@@ -6393,6 +6393,7 @@ const AgendaApp=(function(){
       if(i.urdu!=null){ g('agUr').checked=i.urdu; agUrdu=!!i.urdu; }
       g('agJoint').checked=!!i.joint;
       g('agPrac').checked=!!i.practice;
+      if(i.practice&&!i.theme)i.theme='practice';
       if(i.theme!=null){ g('agTheme2').value=i.theme; sheetTheme=i.theme||''; }
       const els=staticEditables();
       (st.texts||[]).forEach((h,idx)=>{ if(els[idx]!=null&&h!=null)els[idx].innerHTML=h; });
@@ -6757,6 +6758,22 @@ const AgendaApp=(function(){
     /* re-order needs the names refetched from the bookings, not just a redraw */
     g('agJr').addEventListener('change',()=>{ juniorFirstOn=g('agJr').checked; applyBookings(); agRender(); });
     g('agTheme2').addEventListener('change',()=>{
+      const prevTheme=sheetTheme;
+      /* 🎯 Contest practice is a template: choosing it builds the layout ONCE
+         (a later "Fill from bookings" or a changed minute keeps it); leaving it
+         puts the standard layout back, after a confirm */
+      if(g('agTheme2').value==='practice'&&!g('agPrac').checked){
+        if(!applyPracticeLayout()){ g('agTheme2').value=prevTheme||''; return; }
+      }else if(g('agTheme2').value!=='practice'&&g('agPrac').checked){
+        if(!confirm('Leave the contest practice layout?\n\nThe agenda goes back to the standard layout: its lines and timings replace the practice ones. Names refill from the bookings.')){ g('agTheme2').value='practice'; return; }
+        const t=agTemplate();
+        if(t)useTemplate(t); else{ blocks=agDefaultBlocks(); g('agBuf').value=1; g('agBufE').value=1; g('agBufO').value=0; }
+        g('agPrac').checked=false;
+        ensureEduBlock(); applyBookings();
+        placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
+        agUrdu=g('agUr').checked; applyLanguage(); agRender(); updateDates();
+        toast('Standard layout restored');
+      }
       sheetTheme=g('agTheme2').value; applyTheme();
       /* 🤝 Joint Meeting is a template: picking it (or leaving it) switches
          the whole joint layout through the saved agJoint state */
@@ -6778,7 +6795,9 @@ const AgendaApp=(function(){
       const t=agTemplate();
       if(!t){ toast('No standard layout yet — set up a sheet and press ⭐ Save as standard layout'); return; }
       if(!confirm('Replace this meeting\'s layout with the standard one?\n\nTimings and line order on this sheet will change. Names are refilled from the bookings.'))return;
-      useTemplate(t); g('agPrac').checked=false; ensureEduBlock(); applyBookings();
+      useTemplate(t); g('agPrac').checked=false;
+      if(g('agTheme2').value==='practice'){ g('agTheme2').value=''; sheetTheme=''; applyTheme(); }
+      ensureEduBlock(); applyBookings();
       placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
       agUrdu=g('agUr').checked; applyLanguage();
       agRender(); updateDates();
@@ -6814,8 +6833,8 @@ const AgendaApp=(function(){
           {k:'r_photo',act:agT('r_photo','Group Picture 📸'),who:agT('p_everyone','Everyone'),dur:1,autoMode:'manual',lights:['','','']}]}
       ];
     }
-    g('agPractice').addEventListener('click',()=>{
-      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: SAA, Presidential Address, host opening, 5 prepared speeches, 20-min break, host + Table Topics practice, host + ballot-based evaluations (3 min each), group photo. No tag roles except one Timer: the other supporting roles and the Word of the Day are hidden.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: SAA, Presiding Officer, the host as TMOD, the Timer, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return;
+    function applyPracticeLayout(){
+      if(!confirm('Use the contest practice layout for this meeting?\n\nThe agenda becomes: SAA, Presidential Address, host opening, 5 prepared speeches, 20-min break, host + Table Topics practice, host + ballot-based evaluations (3 min each), group photo. No tag roles except one Timer: the other supporting roles and the Word of the Day are hidden.\n\nThis meeting is also set to 5 speakers, speeches first and Table Topics on. Names fill from the bookings: SAA, Presiding Officer, the host as TMOD, the Timer, the 5 speakers and evaluators, and the Table Topics Evaluator.'))return false;
       const m=state.meetings.find(x=>x.id===mid);
       if(m){
         const cfg={...(m.config||{}),speakers:5,speechFirst:true};
@@ -6826,13 +6845,15 @@ const AgendaApp=(function(){
         rebuild();
       }
       blocks=practiceBlocks(); g('agPrac').checked=true;
+      g('agTheme2').value='practice'; sheetTheme='practice'; applyTheme();
       g('agBuf').value=1; g('agBufE').value=1; g('agBufO').value=0;
       ensureEduBlock(); applyBookings();
       placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
       agUrdu=g('agUr').checked; applyLanguage();
       agRender(); updateDates(); queueAgSave();
       toast('Contest practice layout applied');
-    });
+      return true;
+    }
     g('agUr').addEventListener('change',()=>{ agUrdu=g('agUr').checked; applyLanguage(); agRender(); queueAgSave(); });
     g('agJoint').addEventListener('change',()=>{ applyJoint(true); agRender(); queueAgSave(); });
     g('agAdd').addEventListener('click',()=>{
