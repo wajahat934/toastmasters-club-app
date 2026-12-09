@@ -2404,11 +2404,15 @@ function contestMemberHtml(m){
            <button class="btn ghost small" onclick="contestLeave('${m.id}','${esc(n)}')">Withdraw</button></div>`
         :`<button class="btn backupbtn" style="margin-top:6px" onclick="contestJoin('${m.id}','${esc(n)}')">✋ Enter the ${esc(n)} Contest</button>`;
     }).join('')}
-    <div class="small" style="margin-top:12px;border-top:1px solid var(--gold);padding-top:8px"><b>Entered so far</b>
+    <div class="small" style="margin-top:12px;border-top:1px solid var(--gold);padding-top:8px"><b>Entered so far</b> <span class="muted">· ${contestPeople(m)} participant${contestPeople(m)===1?'':'s'} · most junior first</span>
+      <div class="contestlists" style="display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:6px">
       ${c.names.map(n=>{
         const list=contestEntrants(m.id,n).map(e=>e.mem);
-        return `<div style="margin-top:4px">${esc(n)} Contest <span class="muted">(${list.length})</span>: ${list.length?list.map(x=>x.id===me.profileId?'<b>You</b>':esc(titledName(x))).join(', '):'<span class="muted">nobody yet</span>'}</div>`;
+        /* one numbered vertical list per contest (owner: neater than a comma line) */
+        return `<div style="min-width:180px;flex:1 1 180px"><b>${esc(n)} Contest</b> <span class="muted">(${list.length})</span>
+          ${list.length?`<ol style="margin:4px 0 0;padding-left:22px">${list.map(x=>`<li style="padding:1px 0">${x.id===me.profileId?'<b>You</b>':esc(titledName(x))}</li>`).join('')}</ol>`:'<div class="muted">nobody yet</div>'}</div>`;
       }).join('')}
+      </div>
     </div>
     ${myRoles.length?`<div class="small" style="margin-top:10px">Your role${myRoles.length>1?'s':''} at this meeting: <b>${myRoles.map(esc).join(', ')}</b></div>`:''}
   </div>`;
