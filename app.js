@@ -6803,7 +6803,8 @@ const AgendaApp=(function(){
           {k:'r_pr_evHost',act:'Host opens the Evaluation Session',fill:'tmod',who:P,dur:1},
           {kind:'tteval',k:'r_tteval',fill:'tte',act:agT('r_tteval','Table Topics Evaluator'),who:P,dur:3},ev(),ev(),ev(),ev(),ev()]},
         {type:'session',id:'awards',k:'s_pr_close',title:'Closing',rows:[
-          {k:'r_pr_wrap',act:'Wrap-up &amp; Contest Reminders',fill:'tmod',who:P,dur:5}]}
+          {k:'r_pr_wrap',act:'Wrap-up &amp; Contest Reminders',fill:'tmod',who:P,dur:5},
+          {k:'r_photo',act:agT('r_photo','Group Picture 📸'),who:agT('p_everyone','Everyone'),dur:1,autoMode:'manual',lights:['','','']}]}
       ];
     }
     g('agPractice').addEventListener('click',()=>{
