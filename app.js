@@ -2406,8 +2406,7 @@ function contestMemberHtml(m){
     }).join('')}
     <div class="small" style="margin-top:12px;border-top:1px solid var(--gold);padding-top:8px"><b>Entered so far</b>
       ${c.names.map(n=>{
-        const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1)
-          .map(x=>memberById(x.profile_id)).filter(Boolean);
+        const list=contestEntrants(m.id,n).map(e=>e.mem);
         return `<div style="margin-top:4px">${esc(n)} Contest <span class="muted">(${list.length})</span>: ${list.length?list.map(x=>x.id===me.profileId?'<b>You</b>':esc(titledName(x))).join(', '):'<span class="muted">nobody yet</span>'}</div>`;
       }).join('')}
     </div>
@@ -2433,6 +2432,23 @@ function contestJoin(mid,name){
   S.signups.push({meeting_id:mid,profile_id:me.profileId,contest:name,created_at:new Date().toISOString()});
   sync(api.addSignup(mid,me.profileId,name).finally(()=>contestBusy.delete(k)));
   render(); toast(`You're entered in the ${name} Contest ✓`);
+}
+async function contestAdd(mid,name,pid){
+  if(!isAdmin)return;
+  const mem=memberById(pid); if(!mem){ render(); return; }
+  if(signedUp(mid,pid,name)){ render(); return; }
+  if(!contestEligible(mem,name)&&!await appConfirm(`${mem.name} has not completed Level ${CONTEST_MIN_LEVEL} on record.\n\nAdd them to the ${name} Contest anyway?`,'Add anyway')){ render(); return; }
+  S.signups.push({meeting_id:mid,profile_id:pid,contest:name,created_at:new Date().toISOString()});
+  sync(api.addSignup(mid,pid,name));
+  render(); toast(`${mem.name} added to the ${name} Contest`);
+}
+async function contestRemove(mid,name,pid){
+  if(!isAdmin)return;
+  const mem=memberById(pid);
+  if(!await appConfirm(`Take ${mem?mem.name:'this member'} off the ${name} Contest?`,'Remove'))return;
+  S.signups=S.signups.filter(x=>!(x.meeting_id===mid&&x.profile_id===pid&&x.contest===name));
+  sync(api.delSignup(mid,pid,name));
+  render(); toast('Removed');
 }
 function contestLeave(mid,name){
   S.signups=S.signups.filter(x=>!(x.meeting_id===mid&&x.profile_id===me.profileId&&x.contest===name));
@@ -2468,12 +2484,21 @@ async function contestStop(mid){
   const cfg={...(m.config||{})}; delete cfg.contest; m.config=cfg;
   saveMeetingConfig(m);
 }
+/* entrants of one contest, MOST JUNIOR FIRST (same rule as the agenda's
+   junior-first speakers: Pathways level, then projects in that level);
+   sign-up time breaks ties. Rows whose member was deleted are dropped. */
+function contestEntrants(mid,name){
+  return S.signups.filter(x=>x.meeting_id===mid&&x.contest===name)
+    .map(x=>({row:x,mem:memberById(x.profile_id)})).filter(e=>e.mem)
+    .sort((a,b)=>juniorFirst(a.mem,b.mem)||(a.row.created_at<b.row.created_at?-1:1));
+}
+function contestPeople(m){ const c=contestOf(m); if(!c)return 0; return new Set(S.signups.filter(x=>x.meeting_id===m.id&&c.names.includes(x.contest)).map(x=>x.profile_id)).size; }
+function levelTag(mem){ const s=seniority(mem); return s.level>=5?'L5':`L${s.level}${s.projects?' · '+s.projects+' proj':''}`; }
 function contestListText(m){
   const c=contestOf(m); if(!c)return '';
-  const lines=[`🏆 *Contest sign-ups — ${fmtDate(m.date)}*`];
+  const lines=[`🏆 *Contest sign-ups — ${fmtDate(m.date)}*`,`${contestPeople(m)} participant${contestPeople(m)===1?'':'s'} in all`];
   for(const n of c.names){
-    const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1)
-      .map(x=>memberById(x.profile_id)).filter(Boolean).map(titledName);
+    const list=contestEntrants(m.id,n).map(e=>titledName(e.mem));
     lines.push(`\n*${n} Contest* (${list.length})`+(list.length?'\n'+list.map((x,i)=>`${i+1}. ${x}`).join('\n'):'\n— nobody yet'));
   }
   return lines.join('\n');
@@ -2495,11 +2520,23 @@ function contestAdminHtml(m){
       <input type="datetime-local" style="width:auto" value="${localInputValue(c.deadline)}" onchange="contestSet('${m.id}','deadline',this.value)">
       ${open?`<span class="pill done">open</span><button class="btn ghost small" onclick="contestSet('${m.id}','closeNow')">Close now</button>`:'<span class="pill absent">closed</span> <span class="muted">set a later time to reopen</span>'}
     </div>`:`<div class="small" style="margin-top:6px">${c.names.map(n=>esc(n)+' Contest').join(' · ')} — deadline ${esc(fmtDeadline(c.deadline))} ${open?'<span class="pill done">open</span>':'<span class="pill absent">closed</span>'}</div>`}
+    <div class="row small" style="margin-top:10px;padding:6px 10px;background:var(--surface2);border-radius:8px">
+      <b>👥 ${contestPeople(m)} participant${contestPeople(m)===1?'':'s'}</b>
+      <span class="muted">· ${c.names.map(n=>esc(n)+' '+contestEntrants(m.id,n).length).join(' · ')}</span>
+      <span class="muted grow" style="text-align:right">most junior first</span>
+    </div>
     ${c.names.map(n=>{
-      const list=S.signups.filter(x=>x.meeting_id===m.id&&x.contest===n).sort((a,b)=>a.created_at<b.created_at?-1:1);
+      const list=contestEntrants(m.id,n);
+      const inIt=new Set(list.map(e=>e.mem.id));
+      const pool=state.members.filter(x=>!x.archived&&!x.external&&x.approved!==false&&!inIt.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name));
       return `<div style="margin-top:10px"><b class="small">${esc(n)} Contest</b> <span class="muted small">(${list.length})</span>
-        ${list.length?list.map((x,i)=>{const mem=memberById(x.profile_id);return `<div class="small" style="padding:2px 0">${i+1}. ${esc(mem?titledName(mem):'(removed member)')}${mem&&!contestEligible(mem,n)?` <span class="pill absent" title="Has not completed Level ${CONTEST_MIN_LEVEL} on record">below Level ${CONTEST_MIN_LEVEL}</span>`:''}
-          <span class="muted">· ${esc(fmtDeadline(x.created_at))}</span></div>`;}).join(''):'<div class="small muted">nobody yet</div>'}</div>`;
+        ${list.length?list.map((e,i)=>`<div class="small row" style="padding:2px 0;gap:6px">
+          <span class="grow">${i+1}. ${esc(titledName(e.mem))} <span class="muted">· ${esc(levelTag(e.mem))}</span>${!contestEligible(e.mem,n)?` <span class="pill absent" title="Has not completed Level ${CONTEST_MIN_LEVEL} on record">below Level ${CONTEST_MIN_LEVEL}</span>`:''}</span>
+          <button class="btn ghost small" style="padding:0 8px" title="Take ${esc(e.mem.name)} off this contest" onclick="contestRemove('${m.id}','${esc(n)}','${e.mem.id}')">✕</button></div>`).join(''):'<div class="small muted">nobody yet</div>'}
+        <select class="small" style="width:auto;margin-top:4px" onchange="if(this.value){contestAdd('${m.id}','${esc(n)}',this.value);}">
+          <option value="">＋ Add a member to the ${esc(n)} Contest…</option>
+          ${pool.map(x=>`<option value="${x.id}">${esc(x.name)}${contestEligible(x,n)?'':' (below Level '+CONTEST_MIN_LEVEL+')'}</option>`).join('')}
+        </select></div>`;
     }).join('')}
     <div class="small muted" style="margin-top:8px">Assign the other contest roles (Chief Judge, Timers, Counters…) from the role slots above. Members can't book them on this meeting.</div>
   </div>`;
@@ -7252,7 +7289,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,
