@@ -33,6 +33,29 @@
 
 ---
 
+## OPEN TASK (2026-12-21) — do this first
+
+**Give points for the 12 Dec contest-practice meeting** (live data, via the app signed in as the owner;
+the built-in browser pane loses its sign-in whenever it closes — ask the owner to sign in there and keep
+it open; Claude in Chrome was not connected). On the 12 Dec meeting:
+- Add one-meeting special roles (`specialAdd`, own points; repeat names are fine — each is its own slot):
+  Chief Judge 5 → Shaique Ahmed Rizwan · Judge 3 ×3 → Pakeeza Imtiaz, Saima Jehangir, Raja Jehangir Ahmad ·
+  Table Topics Contestant 3 ×3 → Osama Majeed, Shahnawaz Ali, Muhammad Bilal Khan.
+- Normal slots: Test speaker → speaker slot: Syed Zameer · Evaluator slot: Almas Hosain Ali (was Judge +
+  Evaluator) · Timer: Saad Umer · Contest Chair = TMOD, already booked: Muhammad Wajahat.
+- Mark Aatif Naeem (Grammarian) and Erum Burhan (Ah-Counter) status **absent** — they did not do them.
+  Leave Bilal's Vote Counter booking as is.
+- Then mark the meeting reviewed (freezes attendance: only people with a role count present unless
+  ticked) and check the 🏆 Points tab.
+Also uncommitted in app.js: the Forward Planner re-shows TMOD/GE for a normal next meeting after a
+contest one (one-line `else` in applyBookings) — test, bump ?v=, push.
+
+Done 2026-12-15…18 (live data): 19 Dec = Table Topics (18) + Humorous (12); 26 Dec = Evaluation (7) +
+International (5); old 19 Dec role bookings removed; displaced people rebooked on 2/9/16 Jan
+(speakers Erum Burhan, Shahnawaz Ali, Haadiyah Haque on 9 Jan, Madiha Imtiaz on 16 Jan; TMOD Noor 2 Jan;
+9 Jan TMOD Syed Zameer, TTM Tamseela, GE Noor, Ah Aatif; 16 Jan TTM Bilal, VC Erum). Weekly backup
+workflow fails every run (secrets never added) — nothing is backed up.
+
 ## Start here — state as of 2026-11-24
 
 **Live at v171, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
