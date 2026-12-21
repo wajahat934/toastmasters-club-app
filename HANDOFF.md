@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=173**.
+   every deploy or browsers serve the old `app.js`. Currently **v=174**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,16 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Changed 2026-12-21 — SAA at contests; two contests both count (v174)
+
+- `CONTEST_SAA_PTS` = 2: in `gameScores`, a role whose key is `saa` scores 2 when `contestOf(m)`,
+  else 0 as before (SAA is auto-booked weekly — owner wanted points at contest meetings only).
+- A special role whose NAME contains "contestant" is also collected per member (`extraContests`): the
+  highest one competes for "highest role" as usual, every further one adds on top with the newcomer
+  multiplier, log line "<role> (another contest)". Owner: "contests are different" — this REPLACES the
+  scheme's "higher contest score once". Name contest roles "… Contestant" or they won't stack.
+- "How points work" carries one line about contest meetings.
 
 ## Added 2026-12-21 — "on top" special roles for contest placings (v173)
 
@@ -73,7 +83,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v173, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v174, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the

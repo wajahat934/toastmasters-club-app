@@ -1853,6 +1853,7 @@ function gameRules(){
   const pts={}; for(const g of GAME_ROLES)pts[g.k]=(r.pts&&r.pts[g.k]!=null)?Number(r.pts[g.k]):g.pts;
   return {...GAME_DEFAULTS,...r,pts};
 }
+const CONTEST_SAA_PTS=2;
 function gameRoleKey(name){
   for(const g of GAME_ROLES)if(g.re&&g.re.test(String(name||'').trim()))return g.k;
   return 'other';
@@ -1881,7 +1882,7 @@ function gameScores(){
   const meetings=pastMeetings().filter(m=>m.date>=R.start).sort((a,b)=>a.date<b.date?-1:1);
   for(const m of meetings){
     if(!m.reviewed){ pending++; continue; }
-    const ym=m.date.slice(0,7), best={}, bonuses=[];
+    const ym=m.date.slice(0,7), best={}, bonuses=[], extraContests={};
     /* a no-points role neither scores nor blocks the attendance point */
     const take=(id,k,label,pts)=>{ if(!(pts>0))return; if(!best[id]||pts>best[id].pts)best[id]={k,label,pts}; };
     /* booked roles that were actually done */
@@ -1892,8 +1893,16 @@ function gameScores(){
       /* a one-meeting special role carries its own points */
       const sp=a.status==='other'?null:SPECIAL_ROLES[key.split('|')[0]];
       if(sp&&sp.bonus){ if(Number(sp.pts)>0)bonuses.push({id:mem.id,label:name,pts:Number(sp.pts)}); continue; }
-      if(sp){ take(mem.id,'special',name,Number(sp.pts)||0); continue; }
+      if(sp){
+        /* contestant roles: the best one competes as a role; every further
+           contest that night adds on top (owner, Dec 2026) */
+        if(/contestant/i.test(name)&&Number(sp.pts)>0)(extraContests[mem.id]=extraContests[mem.id]||[]).push({label:name,pts:Number(sp.pts)});
+        take(mem.id,'special',name,Number(sp.pts)||0); continue;
+      }
       const k=gameRoleKey(name);
+      /* SAA scores only at contest meetings (owner, Dec 2026) — it is
+         auto-booked every week, so it stays 0 on ordinary nights */
+      if(k==='saa'&&contestOf(m)){ take(mem.id,'saa',name,CONTEST_SAA_PTS); continue; }
       take(mem.id,k,name,R.pts[k]);
     }
     /* Table Topics speakers = the candidates on that night's TT vote */
@@ -1929,6 +1938,14 @@ function gameScores(){
     /* bonus special roles (contest placings): flat, on top, no multiplier,
        not a role for the streak */
     for(const b of bonuses)add(b.id,ym,b.pts,{date:m.date,what:'🏅 '+b.label,base:b.pts,mult:1,pts:b.pts});
+    /* second (third…) contest of the night: the highest contestant role already
+       competed for "highest role"; the rest add on top, newcomer multiplier kept */
+    for(const [id,list] of Object.entries(extraContests)){
+      if(list.length<2)continue;
+      const mem=memberById(id), mult=gameMultiplier(mem,m.date,R);
+      for(const c of list.sort((a,b)=>b.pts-a.pts).slice(1))
+        add(id,ym,rnd(c.pts*mult),{date:m.date,what:c.label+' (another contest)',base:c.pts,mult,pts:rnd(c.pts*mult)});
+    }
   }
   return {byMember:out,pending};
 }
@@ -2000,6 +2017,7 @@ function viewPoints(){
       <li>Each meeting you earn the points of your <b>highest</b> role only — roles don't add up.</li>
       <li>Table Topics speaker: <b>${fmtPts(R.ttSpeaker)}</b>. Attending with no role: <b>${fmtPts(R.attend)}</b>.</li>
       <li>Winning any vote (Best Speaker, Best Evaluator…): <b>+${fmtPts(R.award)}</b> each.</li>
+      <li>Contest meetings: contest roles and placings show on the meeting with their own points; a placing (1st/2nd/3rd) is added <b>on top</b>, and so is each further contest you enter that day. Sergeant at Arms scores <b>${fmtPts(CONTEST_SAA_PTS)}</b> at contest meetings only.</li>
       <li>Every ${R.streakN} meetings with a role (the ${ordN(R.streakN)}, ${ordN(R.streakN*2)}, ${ordN(R.streakN*3)}…): <b>+${fmtPts(R.streakBonus)}</b>.</li>
       <li>Newcomers get up to <b>×${fmtPts(R.multMax)}</b> on role points, fading to ×1 after ${R.multMonths} months in the club.</li>
       <li>Points count once officers mark the meeting reviewed. Highest total in a month = <b>Toastmaster of the Month</b>.</li>
