@@ -33,22 +33,17 @@
 
 ---
 
-## OPEN TASK (2026-12-21) — do this first
+## Done 2026-12-21 — 12 Dec contest-practice points (live data)
 
-**Give points for the 12 Dec contest-practice meeting** (live data, via the app signed in as the owner;
-the built-in browser pane loses its sign-in whenever it closes — ask the owner to sign in there and keep
-it open; Claude in Chrome was not connected). On the 12 Dec meeting:
-- Add one-meeting special roles (`specialAdd`, own points; repeat names are fine — each is its own slot):
-  Chief Judge 5 → Shaique Ahmed Rizwan · Judge 3 ×3 → Pakeeza Imtiaz, Saima Jehangir, Raja Jehangir Ahmad ·
-  Table Topics Contestant 3 ×3 → Osama Majeed, Shahnawaz Ali, Muhammad Bilal Khan.
-- Normal slots: Test speaker → speaker slot: Syed Zameer · Evaluator slot: Almas Hosain Ali (was Judge +
-  Evaluator) · Timer: Saad Umer · Contest Chair = TMOD, already booked: Muhammad Wajahat.
-- Mark Aatif Naeem (Grammarian) and Erum Burhan (Ah-Counter) status **absent** — they did not do them.
-  Leave Bilal's Vote Counter booking as is.
-- Then mark the meeting reviewed (freezes attendance: only people with a role count present unless
-  ticked) and check the 🏆 Points tab.
-Also uncommitted in app.js: the Forward Planner re-shows TMOD/GE for a normal next meeting after a
-contest one (one-line `else` in applyBookings) — test, bump ?v=, push.
+12 Dec now has special roles Chief Judge 5 (Shaique), Judge 3 ×3 (Pakeeza, Saima, Raja Jehangir),
+Table Topics Contestant 3 ×3 (Osama, Shahnawaz, Bilal Khan) + Speaker Syed Zameer, Evaluator Almas,
+Timer Saad Umar; marked reviewed (11 present / 21 absent, frozen). Points checked on the 🏆 tab.
+- At the time, Grammarian, Ah-Counter and Vote Counter on 12 Dec were already OPEN (no Aatif / Erum /
+  Bilal bookings), so nothing was marked absent and Bilal has no VC booking there. Owner told.
+- Syed Zameer's test speech was left UNCREDITED as a Pathways project (review asked; answered no).
+  Credit it from the meeting's "🎓 credit project…" menu if the owner wants it counted.
+- The Points tab still says "1 meeting waiting for review" (likely 19 Dec).
+- The Forward Planner TMOD/GE fix shipped as v172 (tested in demo).
 
 Done 2026-12-15…18 (live data): 19 Dec = Table Topics (18) + Humorous (12); 26 Dec = Evaluation (7) +
 International (5); old 19 Dec role bookings removed; displaced people rebooked on 2/9/16 Jan
