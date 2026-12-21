@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=174**.
+   every deploy or browsers serve the old `app.js`. Currently **v=175**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,13 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Changed 2026-12-21 — approving a sign-up stamps the join month (v175)
+
+`approveMember(id,true)` sets `profiles.joined` = first of the current month when it is empty, the
+`joined` column exists, and the profile is not a guest (`home_club`). Toast names the month. Still
+editable on the member card ("🗓 Joined RTC"). NOT stamped: `approveMerge` (merging a sign-up into an
+older roster entry — that member joined earlier) and officer-added roster entries (`addMember`).
 
 ## Changed 2026-12-21 — SAA at contests; two contests both count (v174)
 
@@ -83,7 +90,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v174, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v175, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the

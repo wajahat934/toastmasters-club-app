@@ -4394,8 +4394,14 @@ async function approveMerge(pendId,rosterId){
 function approveMember(id,ok){
   if(!fullOnly())return;
   const p=S.profiles.find(p=>p.id===id); if(p)p.approved=ok;
-  sync(api.updateProfile(id,{approved:ok}));
-  rebuild();render();toast(ok?'Approved ✓':'Updated');
+  /* approving a new sign-up stamps their join month (newcomer boost starts
+     now) unless one is set; officers can still change it on the member card.
+     Guests and merges into older roster entries are left alone. */
+  const patch={approved:ok};
+  const stamp=ok&&p&&('joined' in p)&&!p.joined&&!p.home_club;
+  if(stamp){ patch.joined=todayStr().slice(0,7)+'-01'; p.joined=patch.joined; }
+  sync(api.updateProfile(id,patch));
+  rebuild();render();toast(ok?(stamp?`Approved ✓ — joined ${ymLabel(patch.joined.slice(0,7))} (change it on their card)`:'Approved ✓'):'Updated');
 }
 function setRole(id,role){
   if(!fullOnly())return;
