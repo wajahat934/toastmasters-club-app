@@ -768,7 +768,7 @@ function specialsOf(m){ const l=((m||{}).config||{}).special; return Array.isArr
 function specialBtn(m){ return `<button class="btn ghost small" onclick="specialAdd('${m.id}')" title="A role for this meeting only, with its own points">＋ Special role</button>`; }
 function specialCtl(m,s){
   const sp=SPECIAL_ROLES[ridOf(s.key)]; if(!sp)return '';
-  return ` <span class="pill other" title="Special role — this meeting only">${fmtPts(Number(sp.pts)||0)} pts</span> <button class="btn ghost small" style="padding:0 6px" title="Remove this special role" onclick="specialDel('${m.id}','${sp.id}')">✕</button>`;
+  return ` <span class="pill other" title="${sp.bonus?'Bonus on top of their best role — this meeting only':'Special role — this meeting only'}">${sp.bonus?'+':''}${fmtPts(Number(sp.pts)||0)} pts${sp.bonus?' on top':''}</span> <button class="btn ghost small" style="padding:0 6px" title="Remove this special role" onclick="specialDel('${m.id}','${sp.id}')">✕</button>`;
 }
 async function specialAdd(mid){
   const m=state.meetings.find(x=>x.id===mid); if(!m)return;
@@ -779,7 +779,10 @@ async function specialAdd(mid){
   const ans=await appPrompt(`Points for ${name.trim()}\n\nFor this role at this meeting. Use 0 for no points.`,known>0?known:2);
   if(ans==null)return;
   const pts=Math.max(0,Number(ans)||0);
-  m.config={...(m.config||{}),special:[...specialsOf(m),{id:'x'+uid(),name:name.trim(),pts}]};
+  /* a contest placing (1st/2nd/3rd) is a bonus ON TOP of the person's best
+     role, like a vote win — not a role that competes for "highest only" */
+  const bonus=pts>0&&await appConfirm(`How should ${name.trim()} count?\n\n"On top" adds ${pts} to the person's best role that night, like a vote win (use it for contest placings). "Normal role" counts it as a role — only their highest role scores.`,'On top','Normal role');
+  m.config={...(m.config||{}),special:[...specialsOf(m),{id:'x'+uid(),name:name.trim(),pts,...(bonus?{bonus:true}:{})}]};
   saveMeetingConfig(m);
   toast(name.trim()+' added to '+fmtDate(m.date));
 }
@@ -1878,7 +1881,7 @@ function gameScores(){
   const meetings=pastMeetings().filter(m=>m.date>=R.start).sort((a,b)=>a.date<b.date?-1:1);
   for(const m of meetings){
     if(!m.reviewed){ pending++; continue; }
-    const ym=m.date.slice(0,7), best={};
+    const ym=m.date.slice(0,7), best={}, bonuses=[];
     /* a no-points role neither scores nor blocks the attendance point */
     const take=(id,k,label,pts)=>{ if(!(pts>0))return; if(!best[id]||pts>best[id].pts)best[id]={k,label,pts}; };
     /* booked roles that were actually done */
@@ -1888,6 +1891,7 @@ function gameScores(){
       const name=a.status==='other'&&a.actualRole?a.actualRole:roleNameById(key.split('|')[0]);
       /* a one-meeting special role carries its own points */
       const sp=a.status==='other'?null:SPECIAL_ROLES[key.split('|')[0]];
+      if(sp&&sp.bonus){ if(Number(sp.pts)>0)bonuses.push({id:mem.id,label:name,pts:Number(sp.pts)}); continue; }
       if(sp){ take(mem.id,'special',name,Number(sp.pts)||0); continue; }
       const k=gameRoleKey(name);
       take(mem.id,k,name,R.pts[k]);
@@ -1922,6 +1926,9 @@ function gameScores(){
       const mem=c&&c.profileId&&memberById(c.profileId);
       if(eligible(mem))add(mem.id,ym,R.award,{date:m.date,what:'🏆 '+p.category,base:R.award,mult:1,pts:R.award});
     }
+    /* bonus special roles (contest placings): flat, on top, no multiplier,
+       not a role for the streak */
+    for(const b of bonuses)add(b.id,ym,b.pts,{date:m.date,what:'🏅 '+b.label,base:b.pts,mult:1,pts:b.pts});
   }
   return {byMember:out,pending};
 }
