@@ -6323,7 +6323,7 @@ const AgendaApp=(function(){
         if(ct){
           g('agFpCon').textContent=ct.names.map(n=>`${n} (${contestEntrants(nm.id,n).length})`).join(' · ');
           document.querySelectorAll('#agSheet [data-fp]').forEach(el=>{ const li=el.closest('li'); if(li)li.style.display='none'; });
-        }
+        }else document.querySelectorAll('#agSheet [data-fp="tmod"],#agSheet [data-fp="ge"]').forEach(el=>{ const li=el.closest('li'); if(li)li.style.display=''; });
       }
     }
   }
