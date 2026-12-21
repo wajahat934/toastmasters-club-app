@@ -45,6 +45,13 @@ Timer Saad Umar; marked reviewed (11 present / 21 absent, frozen). Points checke
 - The Points tab still says "1 meeting waiting for review" (likely 19 Dec).
 - The Forward Planner TMOD/GE fix shipped as v172 (tested in demo).
 
+**19 Dec (contest meeting) — IN PROGRESS, NOT reviewed.** Added: SAA ×2 (extra slot via `roleExtra`;
+Areesha Farheen replaced the auto-filled Shahnawaz, + Muhammad Bilal Khan), Timer ×2 (Adeel Ahmed, Saqib
+Riaz), Contest Chair = TMOD slot (Ejaz ul Haq), special Chief Judge 5 (Erum Rizvi). PO still Shaique
+(auto-fill, unconfirmed). Next: owner says which entrants did NOT take part (TT 18, Humorous 13); add
+contestants as special roles (likely "Table Topics Contestant" 3 / a Humorous one — confirm points),
+then mark reviewed. Entrant list: `contestCopy(mid)` text.
+
 Done 2026-12-15…18 (live data): 19 Dec = Table Topics (18) + Humorous (12); 26 Dec = Evaluation (7) +
 International (5); old 19 Dec role bookings removed; displaced people rebooked on 2/9/16 Jan
 (speakers Erum Burhan, Shahnawaz Ali, Haadiyah Haque on 9 Jan, Madiha Imtiaz on 16 Jan; TMOD Noor 2 Jan;
