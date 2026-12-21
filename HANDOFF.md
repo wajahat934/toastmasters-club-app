@@ -55,12 +55,15 @@ Timer Saad Umar; marked reviewed (11 present / 21 absent, frozen). Points checke
 - The Points tab still says "1 meeting waiting for review" (likely 19 Dec).
 - The Forward Planner TMOD/GE fix shipped as v172 (tested in demo).
 
-**19 Dec (contest meeting) — IN PROGRESS, NOT reviewed.** Added: SAA ×2 (extra slot via `roleExtra`;
-Areesha Farheen replaced the auto-filled Shahnawaz, + Muhammad Bilal Khan), Timer ×2 (Adeel Ahmed, Saqib
-Riaz), Contest Chair = TMOD slot (Ejaz ul Haq), special Chief Judge 5 (Erum Rizvi). PO still Shaique
-(auto-fill, unconfirmed). Next: owner says which entrants did NOT take part (TT 18, Humorous 13); add
-contestants as special roles (likely "Table Topics Contestant" 3 / a Humorous one — confirm points),
-then mark reviewed. Entrant list: `contestCopy(mid)` text.
+**19 Dec (contest meeting) — DONE and reviewed (25 present / 7 absent).** SAA ×3 (extra slots via
+`roleExtra`: Areesha Farheen replaced the auto-filled Shahnawaz, + Muhammad Bilal Khan, + Uqba Ali),
+Timer ×2 (Adeel Ahmed, Saqib Riaz), Contest Chair = TMOD slot (Ejaz ul Haq), Chief Judge 5 (Erum Rizvi).
+Contestants as normal special roles: Table Topics Contestant 3 ×13, Humorous Speech Contestant 5 ×9
+(owner's list: Saima + Madiha absent; Adeel, Tamseela, Shaique, Uqba did not compete; Salman Humorous
+only; Laiba added to TT). Placings as ON-TOP roles: TT 1 Pakeeza / 2 Taifoor / 3 Sundas; Humorous
+1 Wajahat / 2 Taifoor / 3 Laiba. Tamseela ticked present; Saima's old manual tick removed. PO still
+Shaique (auto-fill, owner not asked back). SAA scores 0 in the rules (only the attendance point) —
+told the owner; not changed.
 
 Done 2026-12-15…18 (live data): 19 Dec = Table Topics (18) + Humorous (12); 26 Dec = Evaluation (7) +
 International (5); old 19 Dec role bookings removed; displaced people rebooked on 2/9/16 Jan
