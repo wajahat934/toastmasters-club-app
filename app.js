@@ -682,7 +682,7 @@ function rebuild(){
       goals:(goalsBy[p.id]||[]).map(g=>({id:g.id,text:g.text,done:g.done})),
       archived:!p.active,role:p.role,approved:p.approved,hasAccount:!!p.auth_id,email:p.email||'',birthday:p.birthday||'',joined:p.joined||''}))
       .sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})),
-    meetings:S.meetings.map(m=>({id:m.id,date:m.date,theme:m.theme||'',cancelled:m.cancelled,reviewed:m.reviewed,config:m.config||{},wod:m.wod||{},assignments:asgBy[m.id]||{}}))
+    meetings:S.meetings.map(m=>({id:m.id,date:m.date,theme:contestTheme(m)||m.theme||'',cancelled:m.cancelled,reviewed:m.reviewed,config:m.config||{},wod:contestOf(m)?{}:(m.wod||{}),assignments:asgBy[m.id]||{}}))
       .sort((a,b)=>a.date<b.date?-1:1),
     dcp:S.dcp, agendas:S.agendas
   };
@@ -2361,8 +2361,8 @@ function viewBook(){
   for(const m of up){
     const slots=slotListFor(m);
     const mineCount=Object.values(m.assignments||{}).filter(a=>a&&a.memberId===me.profileId).length;
-    const isTmod=((m.assignments||{})['tmod|0']||{}).memberId===me.profileId;
-    const isGram=((m.assignments||{})['gram|0']||{}).memberId===me.profileId;
+    const isTmod=!contestOf(m)&&((m.assignments||{})['tmod|0']||{}).memberId===me.profileId;
+    const isGram=!contestOf(m)&&((m.assignments||{})['gram|0']||{}).memberId===me.profileId;
     html+=`<div class="card">
       <div class="row"><h3 style="margin:0" class="grow">${fmtDate(m.date)} ${m.theme?`<span class="muted small">· ${esc(m.theme)}</span>`:''}
         ${ttOn(m)?'':' <span class="chip gold">Speakathon</span>'}
@@ -2431,6 +2431,15 @@ const CONTEST_PREPARED=['International Speech'];
 const CONTEST_MIN_LEVEL=2;
 function contestEligible(mem,name){ return !CONTEST_PREPARED.includes(name)||currentLevel(mem||{})>=CONTEST_MIN_LEVEL; }
 function contestOf(m){ const c=m&&m.config&&m.config.contest; return c&&Array.isArray(c.names)&&c.names.length?c:null; }
+/* on a contest day the contests ARE the theme, and there is no Word of the Day
+   (owner, Dec 2026). Worked out in rebuild(), so every screen and message
+   follows; whatever was typed before stays stored and returns if the meeting
+   goes back to normal. */
+function contestTheme(m){
+  const c=contestOf(m); if(!c)return '';
+  const n=c.names, l=n.length;
+  return (l>1?n.slice(0,-1).join(', ')+' & '+n[l-1]:n[0])+' Contest'+(l>1?'s':'');
+}
 function contestOpen(m){ const c=contestOf(m); return !!(c&&c.deadline&&new Date(c.deadline)>new Date()); }
 function fmtDeadline(iso){
   try{ const d=new Date(iso); return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }catch(e){ return iso; }
@@ -3172,7 +3181,7 @@ function meetingBookingCard(m){
     <div class="row">
       <div class="grow"><h3 style="margin:0">${fmtDate(m.date)}</h3>
         <span class="small muted">${filled}/${slots.length} roles filled${ttOn(m)?'':' · <b>Speakathon (no Table Topics)</b>'}</span>${hiddenFromMembers(m)?' <span class="pill absent" title="Members cannot see or book this meeting">🙈 hidden from members</span>':''}</div>
-      <input type="text" style="max-width:220px" placeholder="Meeting theme (optional)" value="${esc(m.theme)}" onchange="setTheme('${m.id}',this.value)">
+      <input type="text" style="max-width:220px" placeholder="Meeting theme (optional)" ${contestOf(m)?'readonly title="On a contest day the theme is the contests"':''} value="${esc(m.theme)}" onchange="setTheme('${m.id}',this.value)">
       <button class="btn ghost small" onclick="copyOpenRoles('${m.id}')" title="Copy a WhatsApp message listing this meeting's open roles">📋 Open roles</button>
       <button class="btn ghost small" onclick="copyRolePlayers('${m.id}')" title="Copy a WhatsApp message listing who has which role, with speakers asked to send their evaluation forms">📣 Role list</button>
       <button class="btn ghost small" onclick="cancelMeeting('${m.id}')">Cancel meeting</button>
@@ -3198,7 +3207,7 @@ function meetingBookingCard(m){
         <input type="checkbox" ${eduOn(m)?'checked':''} onchange="setMeetingEdu('${m.id}',this.checked)"> 🎓 Educational session
       </label>
     </div>
-    <div class="row small wodrow" style="margin-top:6px">
+    <div class="row small wodrow" style="${contestOf(m)?'display:none;':''}margin-top:6px">
       <label class="muted">📖 Word of the Day</label>
       <input type="text" class="wod-word" placeholder="word" value="${esc((m.wod||{}).word||'')}" onchange="setWod('${m.id}','word',this.value)">
       <input type="text" class="grow wod-def" placeholder="meaning" value="${esc((m.wod||{}).def||'')}" onchange="setWod('${m.id}','def',this.value)">
@@ -3313,7 +3322,7 @@ function meetingReviewCard(m,compact){
     <details ${pastEditOpen.has(m.id)?'open':''} ontoggle="pastEditToggle('${m.id}',this.open)" style="margin-top:8px">
       <summary class="small" style="cursor:pointer;color:var(--accent)">✎ Edit / add role players</summary>
       <div class="row small" style="margin-top:8px">
-        <input type="text" style="max-width:220px" placeholder="Meeting theme" value="${esc(m.theme)}" onchange="setTheme('${m.id}',this.value)">
+        <input type="text" style="max-width:220px" placeholder="Meeting theme" ${contestOf(m)?'readonly title="On a contest day the theme is the contests"':''} value="${esc(m.theme)}" onchange="setTheme('${m.id}',this.value)">
         <span>🎤 Speakers <button class="btn ghost small" onclick="spkDelta('${m.id}',-1)" ${speakersFor(m)<=0?'disabled':''}>−</button>
           <b>&nbsp;${speakersFor(m)}&nbsp;</b><button class="btn ghost small" onclick="spkDelta('${m.id}',1)" ${speakersFor(m)>=8?'disabled':''}>＋</button></span>
         <label style="display:flex;gap:6px;align-items:center">
@@ -4109,7 +4118,7 @@ function openRolesMessage(mid){
   const tmod=firstName('tmod|0'), gram=firstName('gram|0');
   const asks=[];
   if(!m.theme&&tmod)asks.push(`🎯 Our TMOD ${tmod} is requested to pick the theme of the meeting in the app.`);
-  if(!wod&&gram)asks.push(`📖 Our Grammarian ${gram} is requested to choose the Word of the Day in the app.`);
+  if(!wod&&gram&&!contestOf(m))asks.push(`📖 Our Grammarian ${gram} is requested to choose the Word of the Day in the app.`);
   const nudges=asks.length?`\n\n`+asks.join('\n'):'';
   /* the booked list doubles as a reminder to everyone who already has a role */
   const filled=slotListFor(m).filter(s=>{const a=asg[s.key];return a&&a.memberId&&memberById(a.memberId);})
@@ -6026,6 +6035,9 @@ const AgendaApp=(function(){
     /* 🎯 practice sheets have no tag roles except one Timer: the other
        Supporting Roles boxes and the Word of the Day are hidden (not removed —
        their text is saved by position) */
+    { const mt=state.meetings.find(x=>x.id===mid), ct=!!contestOf(mt), sh=g('agSheet'); if(sh)sh.classList.toggle('nowod',ct);
+      /* follow the contests, but keep a theme someone typed on the sheet */
+      const th=g('agTheme'), old=((S.meetings.find(x=>x.id===mid)||{}).theme||'').trim(); if(ct&&th&&(th.innerText.trim()===old||/^[\s—–_-]*$|Contests?\s*$/.test(th.innerText))&&th.innerText!==mt.theme)th.innerText=mt.theme; }
     { const sh=g('agSheet'), pc=g('agPrac'); if(sh&&pc)sh.classList.toggle('practice',pc.checked); }
     body.innerHTML='';
     orderedBlocks().forEach(block=>{
