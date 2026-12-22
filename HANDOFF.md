@@ -88,7 +88,7 @@ Timer Saad Umar; marked reviewed (11 present / 21 absent, frozen). Points checke
 - The Points tab still says "1 meeting waiting for review" (likely 19 Dec).
 - The Forward Planner TMOD/GE fix shipped as v172 (tested in demo).
 
-**19 Dec (contest meeting) — DONE and reviewed (25 present / 7 absent).** SAA ×3 (extra slots via
+**19 Dec (contest meeting) — DONE and reviewed (25 present / 7 absent).** Shaique added as Judge 3 (special role) on 22 Dec. SAA ×3 (extra slots via
 `roleExtra`: Areesha Farheen replaced the auto-filled Shahnawaz, + Muhammad Bilal Khan, + Uqba Ali),
 Timer ×2 (Adeel Ahmed, Saqib Riaz), Contest Chair = TMOD slot (Ejaz ul Haq), Chief Judge 5 (Erum Rizvi).
 Contestants as normal special roles: Table Topics Contestant 3 ×13, Humorous Speech Contestant 5 ×9
