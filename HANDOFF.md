@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=175**.
+   every deploy or browsers serve the old `app.js`. Currently **v=176**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,22 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Added 2026-12-22 — contest roles and the contest agenda (v176)
+
+- **Roles:** `config.contest.roles` (set by "Make contest meeting"; toggle on the contest card: "Use contest
+  roles" / "Use normal role slots") swaps the slots through `rolesOf(m)`: `CONTEST_ROLES` (Contest Chair, Chief
+  Judge, Judge x3, Ballot Counter x2, Test Speaker only while the Evaluation contest is ticked) plus SAA, PO,
+  Timer x2 (`roleBase`), Tech Host, Camera and any standing role. The + on a slot adds more. `speakersFor` = 0 and
+  `ttOn` = true while it is on. Contest meetings WITHOUT the flag (12 and 19 Dec) keep their old slots.
+- **Points:** the roles are in `GAME_ROLES` (Chair 5, Chief Judge 5, Judge 3, Ballot Counter 2, Test Speaker 5 —
+  the last is our assumption, same as a prepared speech). Contestants and placings are still special roles.
+- **Agenda:** template "Contest" (`agTheme2` = `contest`, `contestBlocks`): one session per ticked contest
+  (`b.ct`), minutes = entrants x (maximum + 1) until someone types their own; `syncContestBlocks` adds/removes a
+  session when a contest is ticked/unticked and the sheet is filled. A NEW sheet of a contest-roles meeting starts
+  with it. The `speech`/`eval` blocks stay, empty and `hide:true`, because the fill code needs them. Judges are
+  not named on the sheet, on purpose.
+- **Join date** means the TOASTMASTERS join date (Club Central "Member since"), not the RTC one (owner, Dec 2026).
 
 ## Changed 2026-12-21 — approving a sign-up stamps the join month (v175)
 
@@ -90,7 +106,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v175, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v176, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the

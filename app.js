@@ -703,10 +703,11 @@ function slotList(){
 }
 /* per-meeting overrides (admin-set): {speakers: N, tt: false} */
 function speakersFor(m){
+  if(contestRolesOn(m))return 0;   /* a contest has contestants, not booked speakers */
   const def=(state.settings.roles.find(r=>r.id==='spk')||{count:3}).count||3;
   return (m&&m.config&&m.config.speakers!=null)?m.config.speakers:def;
 }
-function ttOn(m){ return !(m&&m.config&&m.config.tt===false); }
+function ttOn(m){ return contestRolesOn(m)||!(m&&m.config&&m.config.tt===false); }
 /* educational session is a meeting property, so the agenda GENERATES its
    block and a refill can never lose it — a hand-added block lived only in
    one saved sheet and vanished on "Fill from bookings" */
@@ -763,6 +764,29 @@ function extraFor(m,rid){ return Math.max(0,Number((((m||{}).config||{}).extra||
    (0 allowed), counts as a role for the 6-meeting bonus, and shows in the
    agenda's Supporting Roles box. SPECIAL_ROLES (rebuilt in rebuild) lets
    roleNameById and the points find it from a slot key alone. */
+/* ---- contest roles (v176, owner Dec 2026) ----
+   A contest meeting with config.contest.roles swaps the normal role slots for
+   these. Fixed ids, so a booking keeps its name after the meeting goes back to
+   normal. `only` = the slot exists only while that contest is ticked. Points
+   come from GAME_ROLES by name. Older contest meetings (no flag) keep the slots
+   they were run with. */
+const CONTEST_ROLES=[
+  {id:'cchair',name:'Contest Chair',count:1},
+  {id:'cjudge',name:'Chief Judge',count:1},
+  {id:'judge',name:'Judge',count:3},
+  {id:'ccount',name:'Ballot Counter',count:2},
+  {id:'ctest',name:'Test Speaker',count:1,only:'Evaluation'}
+];
+function contestRolesOn(m){ const c=contestOf(m); return !!(c&&c.roles); }
+/* normal roles a contest still needs */
+function contestKeeps(r){ return r.standing||['saa','po','timer','tech','cam'].includes(gameRoleKey(r.name)); }
+function rolesOf(m){
+  if(!contestRolesOn(m))return state.settings.roles;
+  const c=contestOf(m);
+  return [...CONTEST_ROLES.filter(r=>!r.only||c.names.includes(r.only)),...state.settings.roles.filter(contestKeeps)];
+}
+/* slots a role has before any ＋: contests are timed by two people */
+function roleBase(m,r){ const n=r.count||1; return contestRolesOn(m)&&gameRoleKey(r.name)==='timer'?Math.max(2,n):n; }
 let SPECIAL_ROLES={};
 function specialsOf(m){ const l=((m||{}).config||{}).special; return Array.isArray(l)?l:[]; }
 function specialBtn(m){ return `<button class="btn ghost small" onclick="specialAdd('${m.id}')" title="A role for this meeting only, with its own points">＋ Special role</button>`; }
@@ -798,18 +822,18 @@ async function specialDel(mid,rid){
 function extraCtl(m,s){
   const rid=ridOf(s.key);
   if(rid==='spk'||rid==='eval'||rid==='edu')return '';
-  const r=state.settings.roles.find(x=>x.id===rid); if(!r)return '';
-  const base=r.count||1, total=base+extraFor(m,rid), idx=Number(s.key.split('|')[1]);
+  const r=rolesOf(m).find(x=>x.id===rid); if(!r)return '';
+  const base=roleBase(m,r), total=base+extraFor(m,rid), idx=Number(s.key.split('|')[1]);
   if(idx!==total-1)return '';   /* controls on the role's last slot only */
   return ` <button class="btn ghost small" style="padding:0 6px" title="Add one more ${esc(r.name)} for this meeting" onclick="roleExtra('${m.id}','${rid}',1)">＋</button>`
     +(idx>=base?` <button class="btn ghost small" style="padding:0 6px" title="Remove this extra ${esc(r.name)} slot" onclick="roleExtra('${m.id}','${rid}',-1)">−</button>`:'');
 }
 async function roleExtra(mid,rid,d){
   const m=state.meetings.find(x=>x.id===mid); if(!m)return;
-  const r=state.settings.roles.find(x=>x.id===rid); if(!r)return;
+  const r=rolesOf(m).find(x=>x.id===rid); if(!r)return;
   const n=extraFor(m,rid)+d; if(n<0||n>5)return;
   if(d<0){
-    const key=rid+'|'+((r.count||1)+n);
+    const key=rid+'|'+(roleBase(m,r)+n);
     const a=(m.assignments||{})[key];
     if(a&&a.memberId){
       const mem=memberById(a.memberId);
@@ -820,7 +844,7 @@ async function roleExtra(mid,rid,d){
     m.config={...(m.config||{}),blockedSlots:bl};
   }else if(slotBlocked(m,rid+'|0')){
     /* a locked meeting stays locked: the new slot is reserved like its first */
-    const key=rid+'|'+((r.count||1)+n-1);
+    const key=rid+'|'+(roleBase(m,r)+n-1);
     m.config={...(m.config||{}),blockedSlots:[...new Set([...((m.config||{}).blockedSlots||[]),key])]};
   }
   m.config={...(m.config||{}),extra:{...((m.config||{}).extra||{}),[rid]:n}};
@@ -828,9 +852,9 @@ async function roleExtra(mid,rid,d){
 }
 function slotListFor(m){
   const out=[];
-  for(const r of state.settings.roles){
+  for(const r of rolesOf(m)){
     if(m&&!ttOn(m)&&(r.id==='ttm'||r.id==='tte'))continue;
-    let count=r.count||1;
+    let count=roleBase(m,r);
     if(m&&(r.id==='spk'||r.id==='eval'))count=speakersFor(m);
     /* per-meeting extra people for a role (joint meeting: two SAAs, three
        presidents) — officers add them with ＋ on the meeting card */
@@ -852,6 +876,7 @@ function slotListFor(m){
    set covers roles removed before that existed. */
 function roleNameById(id){
   if(id==='edu')return EDU_ROLE.name;
+  const cr=CONTEST_ROLES.find(r=>r.id===id); if(cr)return cr.name;
   const r=state.settings.roles.find(r=>r.id===id); if(r)return r.name;
   if(SPECIAL_ROLES[id])return SPECIAL_ROLES[id].name;
   const old=(state.settings.retiredRoles||{})[id]||(rtcRoleSet().find(x=>x.id===id)||{}).name;
@@ -1839,6 +1864,12 @@ const GAME_ROLES=[
   {k:'jm',label:'Joke Master',re:/joke/i,pts:2},
   {k:'vc',label:'Vote Counter',re:/vote counter/i,pts:2},
   {k:'panel',label:'Panelist',re:/panel/i,pts:3},
+  /* contest meetings (owner, Dec 2026) */
+  {k:'cchair',label:'Contest Chair',re:/contest chair/i,pts:5},
+  {k:'cjudge',label:'Chief Judge',re:/chief judge/i,pts:5},
+  {k:'judge',label:'Contest Judge',re:/judge/i,pts:3},
+  {k:'ccount',label:'Ballot Counter',re:/ballot counter/i,pts:2},
+  {k:'ctest',label:'Test Speaker (Evaluation Contest)',re:/test speaker/i,pts:5},
   /* the club's call: roles not on the rules sheet carry NO points (still
      recognised by name so they don't fall into "other"); a member who only
      held one of these still gets the attendance point */
@@ -2017,7 +2048,7 @@ function viewPoints(){
       <li>Each meeting you earn the points of your <b>highest</b> role only — roles don't add up.</li>
       <li>Table Topics speaker: <b>${fmtPts(R.ttSpeaker)}</b>. Attending with no role: <b>${fmtPts(R.attend)}</b>.</li>
       <li>Winning any vote (Best Speaker, Best Evaluator…): <b>+${fmtPts(R.award)}</b> each.</li>
-      <li>Contest meetings: contest roles and placings show on the meeting with their own points; a placing (1st/2nd/3rd) is added <b>on top</b>, and so is each further contest you enter that day. Sergeant at Arms scores <b>${fmtPts(CONTEST_SAA_PTS)}</b> at contest meetings only.</li>
+      <li>Contest meetings: contest roles score as listed below; a placing (1st/2nd/3rd) is added <b>on top</b>, and so is each further contest you enter that day. Sergeant at Arms scores <b>${fmtPts(CONTEST_SAA_PTS)}</b> at contest meetings only.</li>
       <li>Every ${R.streakN} meetings with a role (the ${ordN(R.streakN)}, ${ordN(R.streakN*2)}, ${ordN(R.streakN*3)}…): <b>+${fmtPts(R.streakBonus)}</b>.</li>
       <li>Newcomers get up to <b>×${fmtPts(R.multMax)}</b> on role points, fading to ×1 after ${R.multMonths} months in the club.</li>
       <li>Points count once officers mark the meeting reviewed. Highest total in a month = <b>Toastmaster of the Month</b>.</li>
@@ -2492,7 +2523,7 @@ function contestBtn(m){
 function contestStart(mid){
   if(!fullOnly())return;
   const m=state.meetings.find(x=>x.id===mid); if(!m)return;
-  m.config={...(m.config||{}),contest:{names:['Table Topics'],deadline:defaultContestDeadline(m)}};
+  m.config={...(m.config||{}),contest:{names:['Table Topics'],deadline:defaultContestDeadline(m),roles:true}};
   saveMeetingConfig(m);
 }
 function contestSet(mid,k,v){
@@ -2501,6 +2532,7 @@ function contestSet(mid,k,v){
   const c={...(contestOf(m)||{names:[],deadline:defaultContestDeadline(m)})};
   if(k==='toggle'){ const s=new Set(c.names); s.has(v)?s.delete(v):s.add(v); c.names=CONTEST_TYPES.filter(t=>s.has(t)).concat([...s].filter(t=>!CONTEST_TYPES.includes(t))); }
   if(k==='deadline'){ if(!v)return; c.deadline=new Date(v).toISOString(); }
+  if(k==='roles')c.roles=!!v;
   if(k==='closeNow')c.deadline=new Date().toISOString();
   if(!c.names.length){ toast('Keep at least one contest — or press "Back to normal roles"'); render(); return; }
   m.config={...(m.config||{}),contest:c};
@@ -2539,6 +2571,7 @@ function contestAdminHtml(m){
   return `<div class="card sub" style="margin-top:8px;border-color:var(--gold)">
     <div class="row"><b class="grow">🏆 Contest meeting — members sign up instead of booking roles</b>
       <button class="btn ghost small" onclick="contestCopy('${m.id}')">📋 Copy sign-ups</button>
+      ${isFull?`<button class="btn ghost small" onclick="contestSet('${m.id}','roles',${!contestRolesOn(m)})" title="${contestRolesOn(m)?'Show the normal role slots on this meeting again':'Swap the normal role slots for Contest Chair, Chief Judge, Judges, Timers and Ballot Counters'}">${contestRolesOn(m)?'Use normal role slots':'🎭 Use contest roles'}</button>`:''}
       ${isFull?`<button class="btn ghost small" onclick="contestStop('${m.id}')">Back to normal roles</button>`:''}</div>
     ${isFull?`<div class="row small" style="margin-top:8px;flex-wrap:wrap">
       ${CONTEST_TYPES.concat(c.names.filter(n=>!CONTEST_TYPES.includes(n))).map(t=>`<label style="display:flex;gap:4px;align-items:center;margin-right:10px">
@@ -3148,7 +3181,7 @@ function meetingBookingCard(m){
       ${contestBtn(m)}
       ${isFull?`<button class="btn ghost small" onclick="toggleHidden('${m.id}')" title="${hiddenFromMembers(m)?'Members cannot see this meeting — show it again':'Hide this meeting from members until you are ready'}">${hiddenFromMembers(m)?'👁 Show to members':'🙈 Hide from members'}</button>`:''}
     </div>
-    <div class="row small" style="margin-top:8px;padding:6px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px">
+    <div class="row small" style="${contestRolesOn(m)?'display:none;':''}margin-top:8px;padding:6px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px">
       <span class="muted">This meeting:</span>
       <span>🎤 Speakers <button class="btn ghost small" onclick="spkDelta('${m.id}',-1)" ${nSpk<=0?'disabled':''}>−</button>
         <b>&nbsp;${nSpk}&nbsp;</b><button class="btn ghost small" onclick="spkDelta('${m.id}',1)" ${nSpk>=8?'disabled':''}>＋</button>
@@ -5459,6 +5492,7 @@ const AgendaApp=(function(){
   }
   function roleMap(m){
     const speech=speechOrder(m);
+    const joined=re=>bookedNames(m,re).filter(Boolean).join(' &amp; ')||null;
     return {
       /* several SAAs share the one agenda line; extra Presiding Officers get
          a Presidential Address line each (placePoRows) */
@@ -5468,7 +5502,10 @@ const AgendaApp=(function(){
       tmod:oneD(m,/toastmaster of the day|^tmod$/i),ttm:oneD(m,/table topics master/i),
       ge:oneD(m,/general evaluator/i),tte:oneD(m,/table topics evaluator/i),
       spk:speech.spk,spkDur:speech.spkDur,eval:speech.ev,
-      timer:oneD(m,/^timer$/i),vc:oneD(m,/vote counter/i),gram:oneD(m,/grammarian/i),
+      timer:(contestRolesOn(m)&&bookedNames(m,/^timer$/i).filter(Boolean).join(' & '))||oneD(m,/^timer$/i),
+      cchair:one(m,/^contest chair$/i)||oneD(m,/toastmaster of the day|^tmod$/i),
+      cjudge:one(m,/^chief judge/i),ccount:joined(/^ballot counter/i),ctest:one(m,/^test speaker/i),
+      vc:oneD(m,/vote counter/i),gram:oneD(m,/grammarian/i),
       al:oneD(m,/active listener/i),ah:oneD(m,/ah[- ]?counter/i),jm:oneD(m,/joke/i),
       cam:oneD(m,/camera/i),edu:oneD(m,/educational session speaker/i)
     };
@@ -5541,6 +5578,7 @@ const AgendaApp=(function(){
           <option value="pk">🇵🇰 Independence Day</option>
           <option value="joint">🤝 Joint Meeting</option>
           <option value="practice">🎯 Contest practice</option>
+          <option value="contest">🏆 Contest</option>
         </select></label>
         <button class="btn ghost small" id="agPkKit" style="display:none" title="Add the National Anthem, Milli Naghma and a Quiz in the usual places">🇵🇰 Independence Day layout</button>
         <button class="btn ghost small" id="agTplSave" title="Every NEW meeting's agenda will start from this sheet's timings, line order and start time">⭐ Save as standard layout</button>
@@ -5659,6 +5697,7 @@ const AgendaApp=(function(){
   /* A speech session with no speakers left is just its timer's report, which
      reads as a stray two-minute session on the sheet — drop the whole block. */
   function blockHidden(b){
+    if(b.hide)return true;   /* the 🏆 contest sheet's empty speech/evaluation sessions */
     if(b.id==='tt')return !showTT;
     if(b.id==='speech')return !showSpeech||!b.rows.some(r=>r.kind==='speaker');
     return false;
@@ -5874,7 +5913,7 @@ const AgendaApp=(function(){
   }
   function applyTheme(){
     const sheet=g('agSheet'); if(!sheet)return;
-    sheet.classList.remove('theme-pk','theme-joint','theme-practice');
+    sheet.classList.remove('theme-pk','theme-joint','theme-practice','theme-contest');
     if(sheetTheme)sheet.classList.add('theme-'+sheetTheme);
   }
   /* Drops the three Independence Day items into sensible places: the anthem
@@ -6286,6 +6325,7 @@ const AgendaApp=(function(){
     placePoRows(m);
     g('agChipSpk').style.display=(!showTT&&g('agSp').checked)?'inline-block':'none';
     const map=roleMap(m);
+    syncContestBlocks(m);
     /* respect a meeting configured with no prepared speeches */
     const spkSlots=Math.max(0,speakersFor(m));
     const rows=speechBlock().rows;
@@ -6316,6 +6356,13 @@ const AgendaApp=(function(){
            so a hand-typed guest name is never clobbered by a blank */
         else if(r.fill==='eduQa'){ if(map.edu)r.who=map.edu+' &amp; '+eduTmod(); }
         else if(r.fill==='edu'){ if(map.edu)r.who=map.edu; }
+        else if(r.fill==='centrants'){
+          const n=contestEntrants(m.id,b.ct).length, d=contestRunMins(m,b.ct);
+          r.who=n?`${n} contestant${n===1?'':'s'}`:'Contestants';
+          /* minutes follow the entrants until someone types their own */
+          if(r.dur===r.autoDur)r.dur=d;
+          r.autoDur=d;
+        }
         else if(r.fill&&r.fill in map)r.who=map[r.fill]||BLANK;
       }
     }
@@ -6386,6 +6433,14 @@ const AgendaApp=(function(){
         d.innerHTML=`<b>${esc(sp.name)}</b><br><span>${who?esc(tmName(who)):agT('p_blank','TBD')}</span>`;
         box.appendChild(d);
       }
+      /* contest officials. Judges are left off on purpose: contestants should
+         not learn from the printed sheet who is scoring them */
+      if(contestRolesOn(m))for(const [k,n] of [['cchair','Contest Chair'],['cjudge','Chief Judge'],['ccount','Ballot Counters'],['ctest','Test Speaker']]){
+        if(k==='ctest'&&!contestOf(m).names.includes('Evaluation'))continue;
+        const d=document.createElement('div'); d.className='sup-special';
+        d.innerHTML=`<b>${n}</b><br><span>${map[k]||agT('p_blank','TBD')}</span>`;
+        box.appendChild(d);
+      }
     }
   }
   function staticEditables(){
@@ -6400,7 +6455,7 @@ const AgendaApp=(function(){
   function collectAgState(){
     return {
       blocks:blocks.map(b=>b.type==='break'?{type:'break',dur:b.dur,moved:b.moved,label:b.label}
-        :{type:b.type,id:b.id,k:b.k,_pk:b._pk,title:b.title,removable:b.removable,
+        :{type:b.type,id:b.id,k:b.k,_pk:b._pk,hide:b.hide,ct:b.ct,title:b.title,removable:b.removable,
           rows:b.rows.map(r=>({kind:r.kind,n:r.n,k:r.k,fill:r.fill,act:r.act,label:r.label,introRow:r.introRow,who:r.who,dur:r.dur,preset:r.preset,autoDur:r.autoDur,autoMode:r.autoMode,lights:[...(r.lights||['','',''])]}))}),
       inputs:{date:g('agDate').value,start:g('agStart').value,no:g('agNo').value,
               buf:g('agBuf').value,bufE:g('agBufE').value,bufO:g('agBufO').value,
@@ -6706,6 +6761,60 @@ const AgendaApp=(function(){
     const t=state.settings&&state.settings.agendaTemplate;
     return t&&Array.isArray(t.blocks)&&t.blocks.length?t:null;
   }
+  /* ---- 🏆 contest sheet (v176) ----
+     Built from the contests ticked on the meeting: an opening, one session per
+     contest (b.ct = its name) and a closing. The standard speech/evaluation
+     blocks stay in the list, empty and hidden, because the fill code needs
+     them. Times are the usual contest ones: [green, yellow, red], plus one
+     silent minute per contestant for the judges. */
+  const CONTEST_TIMES={'Table Topics':['1','1.5','2'],'Evaluation':['2','2.5','3'],'Tall Tales':['3','4','5']};
+  const contestTimes=n=>CONTEST_TIMES[n]||['5','6','7'];
+  function contestRunMins(m,n){ return (contestEntrants(m.id,n).length||5)*(Number(contestTimes(n)[2])+1); }
+  function contestSession(m,n){
+    const P=agT('p_blank','TBD'), t=contestTimes(n), d=contestRunMins(m,n);
+    return {type:'session',id:'contest',k:'s_contest',ct:n,title:esc(n)+' Contest',rows:[
+      {act:'Contest Chair: contest rules &amp; speaking order',fill:'cchair',who:P,dur:2},
+      ...(n==='Evaluation'?[
+        {act:'Test Speech <span class="role-note">(5 – 7 min)</span>',fill:'ctest',who:P,dur:7,autoMode:'manual',lights:['5','6','7']},
+        {act:'Contestants prepare their notes',who:'Contestants',dur:5}]:[]),
+      {act:`Contestants <span class="role-note">(${t[0]} – ${t[2]} min each + 1 min of silence)</span>`,fill:'centrants',who:'Contestants',dur:d,autoDur:d,autoMode:'manual',lights:[...t]},
+      {act:'Judges complete ballots; counters collect them',fill:'ccount',who:P,dur:3}]};
+  }
+  function contestBlocks(m){
+    const P=agT('p_blank','TBD'), names=contestOf(m).names;
+    const list=names.map(n=>contestSession(m,n));
+    if(list.length>1)list.splice(1,0,{type:'break',dur:15});
+    return [
+      {type:'session',id:'opening',k:'s_ct_open',title:'Opening',rows:[
+        {k:'r_call',act:agT('r_call','Call to Order by SAA'),fill:'saa',who:P,dur:2},
+        {k:'r_ct_po',act:'Presidential Address',fill:'po',who:P,dur:3},
+        {k:'r_ct_open',act:'Contest Chair: welcome &amp; introduction',fill:'cchair',who:P,dur:3},
+        {k:'r_ct_cj',act:'Chief Judge confirms the officials are ready',fill:'cjudge',who:P,dur:1}]},
+      ...list,
+      {type:'session',id:'speech',hide:true,title:'',rows:[]},
+      {type:'session',id:'eval',hide:true,title:'',rows:[]},
+      {type:'session',id:'awards',k:'s_ct_close',title:'Results &amp; Closing',rows:[
+        {k:'r_ct_int',act:'Contestant interviews &amp; participation certificates',fill:'cchair',who:P,dur:10},
+        {k:'r_ct_res',act:'Results: 3rd, 2nd and 1st place in each contest',fill:'cchair',who:P,dur:5},
+        {k:'r_ct_end',act:'Closing Remarks',fill:'po',who:P,dur:2},
+        {k:'r_photo',act:agT('r_photo','Group Picture 📸'),who:agT('p_everyone','Everyone'),dur:1,autoMode:'manual',lights:['','','']}]}
+    ];
+  }
+  /* a contest ticked or unticked later adds or removes just its own session */
+  function syncContestBlocks(m){
+    if(g('agTheme2').value!=='contest'||!contestOf(m))return;
+    const names=contestOf(m).names;
+    blocks=blocks.filter(b=>!b.ct||names.includes(b.ct));
+    for(const n of names)if(!blocks.some(b=>b.ct===n)){
+      const last=blocks.map(b=>!!b.ct).lastIndexOf(true);
+      blocks.splice(last>=0?last+1:1,0,contestSession(m,n));
+    }
+  }
+  function useContestLayout(m){
+    blocks=contestBlocks(m); g('agPrac').checked=false;
+    g('agTheme2').value='contest'; sheetTheme='contest'; applyTheme();
+    g('agBuf').value=0; g('agBufE').value=0; g('agBufO').value=0;
+  }
   function useTemplate(t){
     blocks=agClone(t.blocks);
     const i=t.inputs||{};
@@ -6722,6 +6831,7 @@ const AgendaApp=(function(){
     if(saved){ applyAgState(saved); }
     else{
       const tpl=agTemplate(); if(tpl)useTemplate(tpl);
+      if(m&&contestRolesOn(m))useContestLayout(m);   /* a contest meeting's new sheet starts as a contest sheet */
       if(m)g('agDate').value=m.date;
       const no=nextNo(m); g('agNo').value=no; g('agChipNo').innerText=chipNo(no);
       applyBookings();
@@ -6813,8 +6923,10 @@ const AgendaApp=(function(){
          puts the standard layout back, after a confirm */
       if(g('agTheme2').value==='practice'&&!g('agPrac').checked){
         if(!applyPracticeLayout()){ g('agTheme2').value=prevTheme||''; return; }
-      }else if(g('agTheme2').value!=='practice'&&g('agPrac').checked){
-        if(!confirm('Leave the contest practice layout?\n\nThe agenda goes back to the standard layout: its lines and timings replace the practice ones. Names refill from the bookings.')){ g('agTheme2').value='practice'; return; }
+      }else if(g('agTheme2').value==='contest'){
+        if(prevTheme!=='contest'&&!applyContestLayout()){ g('agTheme2').value=prevTheme||''; return; }
+      }else if(g('agTheme2').value!=='practice'&&(g('agPrac').checked||prevTheme==='contest')){
+        if(!confirm('Leave the contest layout?\n\nThe agenda goes back to the standard layout: its lines and timings replace the contest ones. Names refill from the bookings.')){ g('agTheme2').value=prevTheme; return; }
         const t=agTemplate();
         if(t)useTemplate(t); else{ blocks=agDefaultBlocks(); g('agBuf').value=1; g('agBufE').value=1; g('agBufO').value=0; }
         g('agPrac').checked=false;
@@ -6845,7 +6957,7 @@ const AgendaApp=(function(){
       if(!t){ toast('No standard layout yet — set up a sheet and press ⭐ Save as standard layout'); return; }
       if(!confirm('Replace this meeting\'s layout with the standard one?\n\nTimings and line order on this sheet will change. Names are refilled from the bookings.'))return;
       useTemplate(t); g('agPrac').checked=false;
-      if(g('agTheme2').value==='practice'){ g('agTheme2').value=''; sheetTheme=''; applyTheme(); }
+      if(['practice','contest'].includes(g('agTheme2').value)){ g('agTheme2').value=''; sheetTheme=''; applyTheme(); }
       ensureEduBlock(); applyBookings();
       placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
       agUrdu=g('agUr').checked; applyLanguage();
@@ -6901,6 +7013,16 @@ const AgendaApp=(function(){
       agUrdu=g('agUr').checked; applyLanguage();
       agRender(); updateDates(); queueAgSave();
       toast('Contest practice layout applied');
+      return true;
+    }
+    function applyContestLayout(){
+      const m=state.meetings.find(x=>x.id===mid);
+      if(!m||!contestOf(m)){ toast('Make this a contest meeting first: Roles & Meetings → 🏆 Make contest meeting'); return false; }
+      if(!confirm(`Use the contest layout for this meeting?\n\nIt replaces the lines and timings on this sheet with an opening, one session for each contest (${contestOf(m).names.join(', ')}) and the results. Names and the number of contestants fill from the app.`))return false;
+      useContestLayout(m); applyBookings();
+      agUrdu=g('agUr').checked; applyLanguage();
+      agRender(); updateDates(); queueAgSave();
+      toast('Contest layout applied');
       return true;
     }
     g('agUr').addEventListener('change',()=>{ agUrdu=g('agUr').checked; applyLanguage(); agRender(); queueAgSave(); });
