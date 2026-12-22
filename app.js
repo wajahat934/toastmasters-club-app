@@ -6888,7 +6888,7 @@ const AgendaApp=(function(){
         {act:'Test Speech <span class="role-note">(5 – 7 min)</span>',fill:'ctest',who:P,dur:7,autoMode:'manual',lights:['5','6','7']},
         {act:'Contestants prepare their notes',who:'Contestants',dur:5}]:[]),
       {act:`Contestants <span class="role-note">(${t[0]} – ${t[2]} min each + 1 min of silence)</span>`,fill:'centrants',who:'Contestants',dur:d,autoDur:d,autoMode:'manual',lights:[...t]},
-      {act:'Judges complete ballots; counters collect them',fill:'ccount',who:P,dur:3}]};
+      {act:'Judges complete ballots; counters collect them',fill:'ccount',who:P,dur:5}]};
   }
   function contestBlocks(m){
     const P=agT('p_blank','TBD'), names=contestOf(m).names;
