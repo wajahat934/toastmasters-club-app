@@ -1195,7 +1195,7 @@ function render(){
   else if(tab==='members')main.innerHTML=viewMembers();
   else if(tab==='dcp')main.innerHTML=viewDCP();
   else if(tab==='settings')main.innerHTML=viewSettings();
-  else if(tab==='book')main.innerHTML=openVoteCardsHtml()+congratsHtml()+noticesHtml()+winnersBoardHtml()+viewBook()+practiceToolHtml();   /* an open ballot comes first — nothing to scroll past */
+  else if(tab==='book')main.innerHTML=openVoteCardsHtml()+congratsHtml()+noticesHtml()+winnersBoardHtml()+forecastMini()+viewBook()+practiceToolHtml();   /* an open ballot comes first — nothing to scroll past */
   else if(tab==='me')main.innerHTML=congratsHtml()+noticesHtml()+viewMe()+practiceToolHtml();
   else if(tab==='practice')main.innerHTML=viewPractice();
   else if(tab==='points')main.innerHTML=viewPoints();
@@ -1885,6 +1885,8 @@ function gameRules(){
   return {...GAME_DEFAULTS,...r,pts};
 }
 const CONTEST_SAA_PTS=2;
+/* a contestant earns what the matching role earns at a normal meeting */
+function contestantPts(name,R){ return name==='Table Topics'?R.ttSpeaker:name==='Evaluation'?R.pts.eval:R.pts.spk; }
 function gameRoleKey(name){
   for(const g of GAME_ROLES)if(g.re&&g.re.test(String(name||'').trim()))return g.k;
   return 'other';
@@ -1901,7 +1903,12 @@ function gameMultiplier(mem,dateS,R){
 }
 /* one pass over every reviewed meeting since the program started:
    {byMember:{id:{total,months:{ym:pts},log:[...]}}, pending:n} */
-function gameScores(){
+/* fc = {pid, to:'YYYY-MM'} also counts what is not final yet — meetings waiting
+   for review and those still to come, up to the end of that month — for the
+   "expected" bar. Only pid's own numbers may be read from such a run: it assumes
+   they attend everything and hold every role they booked. Those log entries
+   carry soon:'review' or soon:'next'. */
+function gameScores(fc){
   const R=gameRules(), out={}, streak={};
   const rnd=x=>Math.round(x*100)/100;
   const add=(id,ym,pts,entry)=>{
@@ -1910,9 +1917,14 @@ function gameScores(){
   };
   const eligible=x=>x&&!x.external&&x.approved!==false;   /* RTC members only: no guests, no unapproved signups */
   let pending=0;
-  const meetings=pastMeetings().filter(m=>m.date>=R.start).sort((a,b)=>a.date<b.date?-1:1);
+  const today=bookingDayStr();
+  const meetings=(fc?state.meetings.filter(m=>!m.cancelled&&m.date.slice(0,7)<=fc.to&&(m.date<today||!hiddenFromMembers(m))):pastMeetings())
+    .filter(m=>m.date>=R.start).sort((a,b)=>a.date<b.date?-1:1);
   for(const m of meetings){
-    if(!m.reviewed){ pending++; continue; }
+    let soon=null;
+    if(!m.reviewed||m.date>=today){ if(!fc){ pending++; continue; } soon=m.date>=today?'next':'review'; }
+    const gone=id=>soon?absentList(m).includes(id):isAbsent(m,id);
+    const logged={}; if(soon)for(const id in out)logged[id]=out[id].log.length;
     const ym=m.date.slice(0,7), best={}, bonuses=[], extraContests={};
     /* a no-points role neither scores nor blocks the attendance point */
     const take=(id,k,label,pts)=>{ if(!(pts>0))return; if(!best[id]||pts>best[id].pts)best[id]={k,label,pts}; };
@@ -1940,12 +1952,20 @@ function gameScores(){
     for(const p of pollsFor(m.id))if(/table ?topics?/i.test(p.category))
       for(const c of (p.candidates||[])){
         const mem=c.profileId&&memberById(c.profileId);
-        if(eligible(mem)&&!isAbsent(m,mem.id))take(mem.id,'ttspk','Table Topics speaker',R.ttSpeaker);
+        if(eligible(mem)&&!gone(mem.id))take(mem.id,'ttspk','Table Topics speaker',R.ttSpeaker);
+      }
+    /* contest sign-ups, until an officer records the contestants as roles */
+    if(soon&&contestOf(m)&&!specialsOf(m).some(x=>/contestant/i.test(x.name)))
+      for(const x of S.signups||[]){
+        if(x.meeting_id!==m.id||x.profile_id!==fc.pid||!contestOf(m).names.includes(x.contest)||gone(fc.pid)||!eligible(memberById(fc.pid)))continue;
+        const label=x.contest+' Contestant', pts=contestantPts(x.contest,R);
+        (extraContests[fc.pid]=extraContests[fc.pid]||[]).push({label,pts});
+        take(fc.pid,'special',label,pts);
       }
     /* present with no role at all — the register is opt-out, which is why
        points wait for the officer's review */
     for(const mem of state.members)
-      if(eligible(mem)&&!mem.archived&&!best[mem.id]&&!isAbsent(m,mem.id)&&(!mem.joined||mem.joined<=m.date))
+      if(eligible(mem)&&!mem.archived&&!best[mem.id]&&!gone(mem.id)&&(!mem.joined||mem.joined<=m.date))
         take(mem.id,'attend','Attended',R.attend);
     for(const [id,b] of Object.entries(best)){
       const mem=memberById(id);
@@ -1977,6 +1997,7 @@ function gameScores(){
       for(const c of list.sort((a,b)=>b.pts-a.pts).slice(1))
         add(id,ym,rnd(c.pts*mult),{date:m.date,what:c.label+' (another contest)',base:c.pts,mult,pts:rnd(c.pts*mult)});
     }
+    if(soon)for(const id in out)for(const e of out[id].log.slice(logged[id]||0))e.soon=soon;
   }
   return {byMember:out,pending};
 }
@@ -1989,6 +2010,82 @@ let gameMonth=null, gameEditing=false;
 const fmtPts=x=>Number.isInteger(x)?String(x):Number(x).toFixed(1);
 function ordN(n){ const t=n%100; return n+((t>10&&t<14)?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th')); }
 function ymLabel(ym){ return parseD(ym+'-01').toLocaleDateString(undefined,{month:'long',year:'numeric'}); }
+/* ---- expected points (v178, owner Dec 2026) ----
+   Two bars for the signed-in member only: points now, and points if they hold
+   every role they booked and attend every meeting of the month. Never shown
+   for other members — the ranking stays on points already earned. */
+function myForecast(ym,sc){
+  const pid=me.profileId, mem=memberById(pid);
+  if(!mem||mem.external||mem.archived||mem.approved===false)return null;
+  sc=sc||gameScores();
+  const fc=gameScores({pid,to:ym}).byMember[pid]||{months:{},log:[]};
+  const now=((sc.byMember[pid]||{}).months||{})[ym]||0;
+  const top=gameMonthRanking(sc,ym)[0];
+  return {ym,now,exp:Math.max(now,fc.months[ym]||0),log:fc.log.filter(e=>e.date.slice(0,7)===ym),lead:top?top.pts:0};
+}
+/* the next open role this member could really book, and what it adds */
+function forecastTip(){
+  const pid=me.profileId, mem=memberById(pid), R=gameRules();
+  for(const m of memberMeetings()){
+    if(m.date<R.start||absentList(m).includes(pid))continue;
+    if(Object.values(m.assignments||{}).some(a=>a&&a.memberId===pid&&a.status!=='absent'))continue;
+    const mult=gameMultiplier(mem,m.date,R), ct=contestOf(m);
+    let best=null;
+    if(ct&&S.signupsOn){
+      if(!contestOpen(m)||ct.names.some(n=>signedUp(m.id,pid,n)))continue;
+      for(const n of ct.names)if(contestEligible(mem,n)){ const p=contestantPts(n,R); if(!best||p>best.p)best={p,text:`Enter the ${n} Contest`}; }
+    }else for(const s of slotListFor(m)){
+      const a=(m.assignments||{})[s.key], rid=ridOf(s.key);
+      if((a&&a.memberId)||slotBlocked(m,s.key)||slotReserved(m,s.key)||sameMeetingConflict(pid,rid,m)||gapConflict(pid,rid,m.date,m.id))continue;
+      if(rid==='spk'&&consecutiveSpeech(m.id,pid))continue;
+      const sp=SPECIAL_ROLES[rid]; if(sp&&sp.bonus)continue;
+      const p=sp?Number(sp.pts)||0:R.pts[gameRoleKey(s.role.name)];
+      if(!best||p>best.p)best={p,text:`Book ${s.role.name}`};
+    }
+    if(best&&best.p*mult>R.attend)return `${best.text} on ${fmtDay(m.date)}: <b>${fmtPts(Math.round(best.p*mult*100)/100)}</b> points instead of ${fmtPts(R.attend)}.`;
+  }
+  return '';
+}
+const fmtDay=d=>parseD(d).toLocaleDateString(undefined,{day:'numeric',month:'short'});
+function forecastBars(f){
+  const max=Math.max(f.exp,f.lead,1), w=x=>Math.min(100,Math.round(x/max*100));
+  const row=(cls,label,v)=>`<div class="ptrow"><span>${label}</span><div class="ptbar ${cls}" role="img" aria-label="${label}: ${fmtPts(v)} points"><div style="width:${w(v)}%"></div></div><b>${fmtPts(v)}</b></div>`;
+  return row('now','Current',f.now)+row('exp','Expected',f.exp);
+}
+function forecastTable(f){
+  const st={review:'Waiting for review',next:'Expected'};
+  const what=e=>e.what==='Attended'&&e.soon?(e.soon==='next'?'Attending, no role yet':'Attended, if you were there'):e.what;
+  return `<div class="tblwrap"><table><thead><tr><th>Date</th><th>Why</th><th class="num">Points</th><th class="ptst">Status</th></tr></thead><tbody>
+    ${f.log.map(e=>`<tr${e.soon?' class="ptsoon"':''}><td style="white-space:nowrap">${esc(fmtDay(e.date))}</td>
+      <td>${esc(what(e))}${e.mult>1?` <span class="muted small">(${fmtPts(e.base)} × ${e.mult.toFixed(2)})</span>`:''}<div class="ptstm small muted">${e.soon?st[e.soon]:'✓ Earned'}</div></td>
+      <td class="num">${fmtPts(e.pts)}</td><td class="small ptst">${e.soon?st[e.soon]:'✓ Earned'}</td></tr>`).join('')}
+    <tr><td></td><td><b>Expected total</b></td><td class="num"><b>${fmtPts(f.exp)}</b></td><td class="ptst"></td></tr></tbody></table></div>`;
+}
+let ptNextOpen=false;
+function ptNextToggle(open){ ptNextOpen=open; }
+/* full card for the Points tab: this month open, next month folded */
+function forecastHtml(sc){
+  const cur=todayStr().slice(0,7), f=myForecast(cur,sc); if(!f)return '';
+  const d=parseD(cur+'-01'); d.setMonth(d.getMonth()+1);
+  const n=myForecast(dstr(d).slice(0,7),sc), tip=forecastTip(), R=gameRules();
+  const boost=gameMultiplier(memberById(me.profileId),todayStr(),R);
+  return `<div class="card ptcard"><h3 style="margin:0 0 6px">My points — ${esc(ymLabel(cur))}</h3>
+    ${forecastBars(f)}
+    <p class="small muted" style="margin:6px 0">Expected = you attend every meeting this month and do the roles you booked.${f.lead>f.exp?` The full bar is the top score so far: ${fmtPts(f.lead)}.`:''}${boost>1?` Newcomer boost right now: ×${boost.toFixed(2)} on role points.`:''}</p>
+    ${tip?`<p class="small pttip">💡 ${tip}</p>`:''}
+    ${f.log.length?forecastTable(f):'<p class="small muted">No meetings counted this month yet.</p>'}
+    <p class="small muted" style="margin:6px 0 0">Not counted: each new vote you win adds +${fmtPts(R.award)}. Only you can see your expected points.</p>
+    ${n&&n.log.length?`<details style="margin-top:8px" ${ptNextOpen?'open':''} ontoggle="ptNextToggle(this.open)"><summary style="cursor:pointer"><b>${esc(ymLabel(n.ym))}</b> — expected so far: <b>${fmtPts(n.exp)}</b></summary>${forecastTable(n)}</details>`:''}
+  </div>`;
+}
+/* small version on the booking page, for the month of the next meeting */
+function forecastMini(){
+  const m=memberMeetings()[0]; if(!m)return '';
+  const f=myForecast(m.date.slice(0,7)); if(!f||!f.log.length)return '';
+  const tip=forecastTip();
+  return `<div class="card ptcard"><div class="row"><b class="grow">🏆 My points — ${esc(ymLabel(f.ym))}</b><button class="btn ghost small" onclick="setTab('points')">See why</button></div>
+    ${forecastBars(f)}${tip?`<p class="small pttip" style="margin-bottom:0">💡 ${tip}</p>`:''}</div>`;
+}
 function viewPoints(){
   const R=gameRules(), sc=gameScores();
   const cur=todayStr().slice(0,7);
@@ -2001,6 +2098,7 @@ function viewPoints(){
   const mine=sc.byMember[me.profileId];
   const myMem=memberById(me.profileId);
   let html=`<h2>🏆 Points</h2>
+  ${ym===cur?forecastHtml(sc):''}
   <div class="card"><div class="row">
     <label class="small">Month <select style="width:auto" onchange="gamePickMonth(this.value)">
       ${months.map(m=>`<option value="${m}" ${m===ym?'selected':''}>${esc(ymLabel(m))}</option>`).join('')}</select></label>
@@ -2030,7 +2128,7 @@ function viewPoints(){
       :`<tr><td colspan="3" class="muted">No points yet for ${esc(ymLabel(ym))}. Points appear once a meeting is marked reviewed.</td></tr>`}
     </tbody></table></div></div>`;
   /* my own breakdown — the "why" behind the number */
-  if(myMem&&!myMem.external){
+  if(myMem&&!myMem.external&&ym!==cur){   /* this month has the bars card on top */
     const log=logOf(myMem.id);
     const boost=gameMultiplier(myMem,todayStr(),R);
     html+=`<div class="card"><h3 style="margin:0 0 6px">My points — ${esc(ymLabel(ym))}: ${fmtPts((mine&&mine.months[ym])||0)}</h3>
@@ -7554,7 +7652,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,

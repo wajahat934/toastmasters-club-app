@@ -89,6 +89,22 @@ button.btn:disabled{opacity:.5;cursor:default}
 .bar{height:8px;background:var(--surface2);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-top:6px}
 .bar > div{height:100%;background:var(--accent)}
 .bar.met > div{background:var(--good)}
+/* my points: current and expected */
+.ptrow{display:flex;align-items:center;gap:10px;margin-top:8px}
+.ptrow>span{flex:0 0 72px;font-size:.88rem}
+.ptrow>b{flex:0 0 42px;text-align:right}
+.ptbar{flex:1;height:16px;background:var(--surface2);border:1px solid var(--line);border-radius:99px;overflow:hidden}
+.ptbar>div{height:100%;border-radius:99px;background:var(--accent)}
+.ptbar.exp>div{background:repeating-linear-gradient(135deg,var(--gold) 0 7px,var(--gold-soft) 7px 12px)}
+.ptcard .pttip{margin:8px 0;padding:8px 10px;background:var(--gold-soft);border-radius:8px}
+.ptcard tr.ptsoon td{color:var(--muted)}
+.ptstm{display:none}
+@media(max-width:600px){
+  .ptcard .ptst{display:none}
+  .ptstm{display:block}
+  .ptcard table{min-width:0;width:100%}
+  .ptcard th,.ptcard td{padding-left:5px;padding-right:5px}
+}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .tblwrap{overflow-x:auto}
 th,td{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;font-size:.85rem;white-space:nowrap}

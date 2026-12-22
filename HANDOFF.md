@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=177**.
+   every deploy or browsers serve the old `app.js`. Currently **v=178**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,21 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Added 2026-12-22 — "My points" bars: current and expected (v178)
+
+- Points tab, top card (`forecastHtml`): one bar for current points, one for expected, a tip, and a
+  breakdown per meeting (date, why, points, status). Next month is folded underneath. A small version
+  (`forecastMini`) is on the members' booking page. No database change.
+- **Expected = attends every meeting of the month and does the roles already booked.** It includes
+  the newcomer boost, the streak bonus and contest sign-ups. Votes and placings are not guessed;
+  a vote already won at a meeting waiting for review is counted.
+- `gameScores(fc)` is the one engine. Without `fc` it is unchanged (reviewed meetings only), so the
+  ranking and Toastmaster of the Month are not affected. With `fc={pid,to:'YYYY-MM'}` it also counts
+  unreviewed and future meetings; read only that pid's numbers from such a run.
+- `forecastTip()` names the next role the member could really book (gap rules, blocked slots,
+  contest sign-ups all checked).
+- Private: each person sees only their own expected points.
 
 ## Changed 2026-12-22 — contest day: the theme is the contests, no Word of the Day (v177)
 
@@ -113,7 +128,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v177, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v178, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
