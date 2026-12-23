@@ -4546,8 +4546,9 @@ function sugAdminHtml(){
           <select style="width:auto" onchange="sugStatus('${s.id}',this.value)">
             ${Object.keys(SUG_LABEL).map(k=>`<option value="${k}" ${s.status===k?'selected':''}>${SUG_LABEL[k]}</option>`).join('')}
           </select>
-          <input type="text" class="grow" style="max-width:320px" placeholder="reply to the member (optional)" value="${esc(s.admin_note||'')}" onchange="sugNote('${s.id}',this.value)">
-          <button class="btn small" onclick="sugAnnounce('${s.id}')" title="Post this to everyone as a 'you said → we did' announcement">📣 You said → we did</button>
+          <input type="text" class="grow" style="max-width:320px" id="sugr-${s.id}" placeholder="private reply — only this member sees it" value="${esc(s.admin_note||'')}" onchange="sugNote('${s.id}',this.value)">
+          <button class="btn small" onclick="sugSend('${s.id}')" title="Only the member who sent this can see your reply, on My Profile">Send reply</button>
+          <button class="btn ghost small" onclick="sugAnnounce('${s.id}')" title="Post this to everyone as a 'you said → we did' announcement">📣 Post to whole club</button>
           <button class="btn danger small" onclick="sugDel('${s.id}')">✕</button>
         </div>
       </div>`;
@@ -4556,10 +4557,26 @@ function sugAdminHtml(){
   </div>`;
 }
 function sugStatus(id,v){ const s=S.suggestions.find(s=>s.id===id); if(s)s.status=v; sync(api.updSuggestion(id,{status:v})); render(); }
-function sugNote(id,v){ const s=S.suggestions.find(s=>s.id===id); if(s)s.admin_note=v.trim(); sync(api.updSuggestion(id,{admin_note:v.trim()})); }
+/* leaving the box saves too, so typed text is never lost; the button is what
+   people look for, and both say who can see the reply (owner, Dec 2026) */
+async function sugNote(id,v){
+  const s=S.suggestions.find(s=>s.id===id); if(!s)return;
+  const was=s.admin_note||'', now=v.trim(); if(was===now)return;
+  s.admin_note=now;
+  try{ await api.updSuggestion(id,{admin_note:now}); toast(now?'Reply sent ✓ Only this member can see it':'Reply removed'); }
+  catch(e){ if(s.admin_note===now)s.admin_note=was; toast('Not sent. Check your internet and press Send reply again.'); }
+}
+function sugSend(id){
+  const box=document.getElementById('sugr-'+id), s=S.suggestions.find(s=>s.id===id); if(!box||!s)return;
+  const v=box.value.trim();
+  if(!v&&!s.admin_note){ toast('Write your reply first'); box.focus(); return; }
+  /* tapping the button already left the box, so it is usually on its way */
+  if(v===(s.admin_note||''))toast('Reply sent ✓ Only this member can see it'); else sugNote(id,v);
+}
 async function sugAnnounce(id){
   const s=S.suggestions.find(s=>s.id===id); if(!s)return;
   const text=`💡 You said: “${s.text}” → ${s.admin_note||'Done!'}`;
+  if(!await appConfirm(`Post this to the whole club?\n\n${text}`,'Post to everyone'))return;
   try{
     const row=await api.addAnnouncement(text); addOnce(S.announcements,row);
     if(s.status!=='done'){ s.status='done'; sync(api.updSuggestion(id,{status:'done'})); }
@@ -8124,7 +8141,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{setMemberFirst,mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{sugSend,setMemberFirst,mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,
