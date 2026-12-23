@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=183**.
+   every deploy or browsers serve the old `app.js`. Currently **v=184**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,13 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Added 2026-12-23 — member view stays on; can be an officer's default (v184)
+
+- "View as member" is remembered per person on that device (`viewPick:<id>` in localStorage) until they switch back.
+- Members → open an officer → "Open the app in member view" (full admin only) sets `settings.memberFirst[id]`.
+  Their app then opens in member view each day; "Back to officer" lasts for that day (`savedMemberView`).
+  It is a screen choice only: their rights do not change. No SQL needed.
 
 ## Changed 2026-12-23 — contest results on the Winners card; fewer showcase roles (v183)
 
@@ -194,7 +201,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v183, repo clean. Officer level + announce-winners shipped; both officer SQL files have been run (checked 23 Dec).** The owner is the club's VPE and one of three
+**Live at v184, repo clean. Officer level + announce-winners shipped; both officer SQL files have been run (checked 23 Dec).** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the

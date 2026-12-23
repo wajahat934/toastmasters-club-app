@@ -1134,6 +1134,35 @@ let tab='schedule';
 let viewAsMember=false;
 /* "am I acting as an admin right now?" — false while previewing as a member */
 function actingAdmin(){ return isAdmin&&!viewAsMember; }
+/* The view an officer picks stays on that device until they change it (owner,
+   Dec 2026). settings.memberFirst {profileId:true}, set by the full admin on
+   the member card, opens the app in member view for someone who finds the
+   officer screens hard: for them "back to officer" lasts for that day only,
+   so a phone that reloads mid-meeting does not throw them out of it. */
+const viewKey=()=>'viewPick:'+(me?me.profileId:'');
+function memberFirst(id){ return !!(((state&&state.settings)||{}).memberFirst||{})[id]; }
+function savedMemberView(){
+  if(!isAdmin||!me)return false;
+  let pick=''; try{ pick=localStorage.getItem(viewKey())||''; }catch(e){}
+  return memberFirst(me.profileId)?pick!=='officer:'+todayStr():pick==='member';
+}
+function toggleMemberView(){
+  viewAsOfficer=false; isFull=realFull;
+  viewAsMember=!viewAsMember;
+  try{ localStorage.setItem(viewKey(),viewAsMember?'member':'officer:'+todayStr()); }catch(e){}
+  setTab(viewAsMember?'book':'schedule');
+}
+function setMemberFirst(id,on){
+  if(!fullOnly())return;
+  const mem=memberById(id); if(!mem)return;
+  state.settings.memberFirst={...(state.settings.memberFirst||{}),[id]:on?true:null}; S.settings=state.settings;
+  saveSettingsFields(['memberFirst'],{memberFirst:[id]},ok=>{
+    if(ok){ toast(on?`${mem.name}'s app now opens in member view`:`${mem.name}'s app opens as normal again`); return; }
+    state.settings.memberFirst={...(state.settings.memberFirst||{}),[id]:on?null:true}; S.settings=state.settings; render();
+    toast('Not saved. Check your internet and try again.');
+  });
+  render();
+}
 function tabsFor(){
   if(isAdmin&&!viewAsMember)
     return [['schedule','Roles & Meetings'],['agenda','Agenda'],['voting','Voting'],['members','Members'],['points','🏆 Points'],...(isFull?[['dcp','DCP Goals']]:[]),['me','My Profile'],...(isFull?[['settings','Settings'],['practice','🧪 Practice']]:[])];   /* officers: fewer tabs, on purpose (owner, Dec 2026) */
@@ -1177,7 +1206,7 @@ function render(){
   document.getElementById('hClub').textContent=state.settings.clubName||'Toastmasters Club';
   document.getElementById('uName').textContent=(me?me.name:'')+(isAdmin?(viewAsMember?' (member view)':viewAsOfficer?' (officer view)':(isFull?' (admin)':' (officer)')):'');
   const va=document.getElementById('viewAs');
-  if(va){ va.style.display=isAdmin&&!viewAsOfficer?'':'none'; va.textContent=viewAsMember?'← Back to admin':'👁 View as member'; }
+  if(va){ va.style.display=isAdmin&&!viewAsOfficer?'':'none'; va.textContent=viewAsMember?(realFull?'← Back to admin':'← Back to officer'):'👁 View as member'; }
   /* full admins can preview exactly what an officer sees; their own writes
      still go out as a full admin (the server neither blocks nor logs them) */
   let vo=document.getElementById('viewOff');
@@ -4811,6 +4840,8 @@ function memberCard(mem,hist,absCount){
           <select style="width:auto" onchange="setRole('${mem.id}',this.value)" title="Officer = runs meetings (bookings, agenda, voting). Full admin = also settings, mass moves, members admin.">
             ${[['member','Member'],['officer','Officer'],['admin','Full admin']].map(([v,t])=>`<option value="${v}" ${(mem.role||'member')===v?'selected':''}>${t}</option>`).join('')}
           </select></label>`:''}
+        ${isFull&&mem.hasAccount&&['officer','admin'].includes(mem.role)?`<label class="small" style="display:flex;gap:6px;align-items:center" title="For someone who finds the officer screens hard. They can still switch to the officer view when they need it.">
+          <input type="checkbox" ${memberFirst(mem.id)?'checked':''} onchange="setMemberFirst('${mem.id}',this.checked)"> Open the app in member view</label>`:''}
         ${isFull?`<button class="btn ghost small" onclick="toggleArchive('${mem.id}')">${mem.archived?'Reactivate':'Deactivate'}</button>
         <button class="btn danger small" onclick="delMember('${mem.id}')">Delete permanently</button>`:''}
       </div>
@@ -7846,9 +7877,11 @@ async function enterApp(profile){
   realFull=profile.role==='admin'; viewAsOfficer=false; isFull=realFull;
   /* instant open: paint the device's last snapshot while the fresh load runs */
   let painted=false;
+  if(!entered)viewAsMember=false;
   if(!entered&&paintSnapshot(profile.id)){
+    viewAsMember=savedMemberView();
     const saved=localStorage.getItem('lastTab');
-    tab=tabsFor().some(([id])=>id===saved)?saved:(isAdmin?'schedule':'book');
+    tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
     show('appWrap'); render(); painted=true;
   }
   try{ await reload(); }
@@ -7869,9 +7902,11 @@ async function enterApp(profile){
     autoFillStanding();
   }
   if(!entered){
+    /* painted already: only a default set since the last visit may change it */
+    if(!painted||memberFirst(me.profileId))viewAsMember=savedMemberView();
     /* restore the last-used tab (survives page reloads / phone tab eviction) */
     const saved=localStorage.getItem('lastTab');
-    tab=tabsFor().some(([id])=>id===saved)?saved:(isAdmin?'schedule':'book');
+    tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
   }
   show('appWrap'); render();
   /* opening DIRECTLY onto these tabs must fetch fresh settings the same way
@@ -8078,12 +8113,7 @@ function bindAuth(){
   document.getElementById('pendingRefresh').addEventListener('click',route);
   document.getElementById('pendingOut').addEventListener('click',async()=>{ authLog('signout:pending-screen'); await api.signOut(); route(); });
   document.getElementById('signOut').addEventListener('click',async()=>{ authLog('signout:button'); try{localStorage.removeItem(SNAP_KEY);}catch(e){} await api.signOut(); entered=false; route(); });
-  document.getElementById('viewAs').addEventListener('click',()=>{
-    viewAsOfficer=false; isFull=realFull;
-    viewAsMember=!viewAsMember;
-    tab=viewAsMember?'book':'schedule';
-    render();
-  });
+  document.getElementById('viewAs').addEventListener('click',toggleMemberView);
   if(DEMO){
     document.getElementById('demoBanner').style.display='';
     document.getElementById('demoAdmin').addEventListener('click',()=>DemoApi.demoEnter('admin'));
@@ -8094,7 +8124,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{setMemberFirst,mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,
