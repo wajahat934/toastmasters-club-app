@@ -657,7 +657,7 @@ let state=null, me=null, isAdmin=false, isFull=false, realFull=false, viewAsOffi
    enforces the same split once migrations/2026-11-24-officer-level.sql has run. */
 function toggleOfficerView(){
   if(!realFull)return;
-  viewAsOfficer=!viewAsOfficer; viewAsMember=false; isFull=realFull&&!viewAsOfficer;
+  viewAsOfficer=!viewAsOfficer; viewAsMember=false; isFull=realFull&&!viewAsOfficer; saveView();
   if(!tabsFor().some(([id])=>id===tab))tab='schedule';
   render(); window.scrollTo(0,0);
   if(viewAsOfficer)toast('Officer view — this is what officers see. Changes you make here still count as yours.');
@@ -1141,15 +1141,25 @@ function actingAdmin(){ return isAdmin&&!viewAsMember; }
    so a phone that reloads mid-meeting does not throw them out of it. */
 const viewKey=()=>'viewPick:'+(me?me.profileId:'');
 function memberFirst(id){ return !!(((state&&state.settings)||{}).memberFirst||{})[id]; }
-function savedMemberView(){
-  if(!isAdmin||!me)return false;
-  let pick=''; try{ pick=localStorage.getItem(viewKey())||''; }catch(e){}
-  return memberFirst(me.profileId)?pick!=='officer:'+todayStr():pick==='member';
+/* saved as "view:date": member | asofficer (a full admin's preview) | officer
+   (their normal screens). viewPicks covers a phone that blocks storage. */
+const viewPicks={};
+function saveView(){
+  const v=(viewAsMember?'member':viewAsOfficer?'asofficer':'officer')+':'+todayStr();
+  viewPicks[viewKey()]=v; try{ localStorage.setItem(viewKey(),v); }catch(e){}
+}
+/* Runs on every entry, not only the first, so a second start cannot drop it. */
+function applySavedView(){
+  let pick=viewPicks[viewKey()]||''; if(!pick)try{ pick=localStorage.getItem(viewKey())||''; }catch(e){}
+  let [v,day]=pick.split(':');
+  if(isAdmin&&me&&memberFirst(me.profileId)&&day!==todayStr())v='member';
+  viewAsMember=isAdmin&&v==='member';
+  viewAsOfficer=realFull&&v==='asofficer';
+  isFull=realFull&&!viewAsOfficer;
 }
 function toggleMemberView(){
   viewAsOfficer=false; isFull=realFull;
-  viewAsMember=!viewAsMember;
-  try{ localStorage.setItem(viewKey(),viewAsMember?'member':'officer:'+todayStr()); }catch(e){}
+  viewAsMember=!viewAsMember; saveView();
   setTab(viewAsMember?'book':'schedule');
 }
 function setMemberFirst(id,on){
@@ -1206,12 +1216,12 @@ function render(){
   document.getElementById('hClub').textContent=state.settings.clubName||'Toastmasters Club';
   document.getElementById('uName').textContent=(me?me.name:'')+(isAdmin?(viewAsMember?' (member view)':viewAsOfficer?' (officer view)':(isFull?' (admin)':' (officer)')):'');
   const va=document.getElementById('viewAs');
-  if(va){ va.style.display=isAdmin&&!viewAsOfficer?'':'none'; va.textContent=viewAsMember?(realFull?'← Back to admin':'← Back to officer'):'👁 View as member'; }
+  if(va){ va.style.display=isAdmin&&!viewAsOfficer?'':'none'; va.textContent=viewAsMember?(realFull?'← Admin':'← Officer'):'👁 Member'; va.title=viewAsMember?'Back to your normal screens':'See the app as a member does'; }
   /* full admins can preview exactly what an officer sees; their own writes
      still go out as a full admin (the server neither blocks nor logs them) */
   let vo=document.getElementById('viewOff');
   if(!vo&&va){ vo=document.createElement('button'); vo.id='viewOff'; va.after(vo); vo.addEventListener('click',toggleOfficerView); }
-  if(vo){ vo.style.display=realFull&&!viewAsMember?'':'none'; vo.textContent=viewAsOfficer?'← Back to full admin':'👁 View as officer'; }
+  if(vo){ vo.style.display=realFull&&!viewAsMember?'':'none'; vo.textContent=viewAsOfficer?'← Admin':'👁 Officer'; vo.title=viewAsOfficer?'Back to your normal screens':'See the app as an officer does'; }
   const TABS=tabsFor();
   if(!TABS.some(([id])=>id===tab))tab=TABS[0][0];
   document.getElementById('tabs').innerHTML=TABS.map(([id,label])=>
@@ -7891,12 +7901,11 @@ function wantVotesLive(){ return !!(me&&(isAdmin||vcMeetings().length)); }
 async function enterApp(profile){
   me={profileId:profile.id,name:profile.name};
   isAdmin=profile.role==='admin'||profile.role==='officer';
-  realFull=profile.role==='admin'; viewAsOfficer=false; isFull=realFull;
+  realFull=profile.role==='admin'; applySavedView();
   /* instant open: paint the device's last snapshot while the fresh load runs */
   let painted=false;
-  if(!entered)viewAsMember=false;
   if(!entered&&paintSnapshot(profile.id)){
-    viewAsMember=savedMemberView();
+    applySavedView();   /* again: the default sits in the settings just painted */
     const saved=localStorage.getItem('lastTab');
     tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
     show('appWrap'); render(); painted=true;
@@ -7918,9 +7927,8 @@ async function enterApp(profile){
     await ensureMeetings();
     autoFillStanding();
   }
+  applySavedView();
   if(!entered){
-    /* painted already: only a default set since the last visit may change it */
-    if(!painted||memberFirst(me.profileId))viewAsMember=savedMemberView();
     /* restore the last-used tab (survives page reloads / phone tab eviction) */
     const saved=localStorage.getItem('lastTab');
     tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
