@@ -1165,7 +1165,7 @@ function setMemberFirst(id,on){
 }
 function tabsFor(){
   if(isAdmin&&!viewAsMember)
-    return [['schedule','Roles & Meetings'],['agenda','Agenda'],['voting','Voting'],['members','Members'],['points','🏆 Points'],...(isFull?[['dcp','DCP Goals']]:[]),['me','My Profile'],...(isFull?[['settings','Settings'],['practice','🧪 Practice']]:[])];   /* officers: fewer tabs, on purpose (owner, Dec 2026) */
+    return [['schedule','Roles & Meetings'],...(isFull?[['agenda','Agenda']]:[]),['voting','Voting'],['members','Members'],['points','🏆 Points'],...(isFull?[['dcp','DCP Goals']]:[]),['me','My Profile'],...(isFull?[['settings','Settings'],['practice','🧪 Practice']]:[])];   /* officers: fewer tabs, on purpose (owner, Dec 2026) */
   const t=[['book','Book a Role'],['points','🏆 Points'],['me','My Profile']];
   if(state&&vcMeetings().length){ t.push(['voting','Vote Counter']); t.push(['practice','🧪 Practice']); }
   return t;

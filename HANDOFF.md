@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=185**.
+   every deploy or browsers serve the old `app.js`. Currently **v=186**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,11 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Changed 2026-12-23 — Agenda tab is for full admins only (v186)
+
+Officers no longer see the Agenda tab (`tabsFor`, owner's call). Hidden only: the database still lets officers save
+agendas, so giving it back is one word in `tabsFor`.
 
 ## Changed 2026-12-23 — suggestions: private reply button (v185)
 
@@ -206,7 +211,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v185, repo clean. Officer level + announce-winners shipped; both officer SQL files have been run (checked 23 Dec).** The owner is the club's VPE and one of three
+**Live at v186, repo clean. Officer level + announce-winners shipped; both officer SQL files have been run (checked 23 Dec).** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
