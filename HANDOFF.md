@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=179**.
+   every deploy or browsers serve the old `app.js`. Currently **v=180**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,30 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Added 2026-12-23 — 🎭 showcase meetings: opt in + lucky draw (v180)
+
+A practice day before the contests (first one: 26 Dec 2026). Roles & Meetings →
+**🎭 Make showcase meeting**. Default 2 speeches, 4 evaluators for each; both
+numbers can be changed on the card.
+
+- Members choose **Speeches or Evaluations, never both** (switching takes the
+  other off first). Every other role is booked as usual. No Table Topics roles.
+- `config.showcase={speeches,evals,draw}`; the deadline sits in
+  `config.contest={names:[],deadline}` because the `contest_signups` database
+  rule reads it there. The empty `names` keeps `contestOf()` null, so nothing
+  treats it as a contest. Opt-ins are stored under the reserved names
+  "Showcase Speech" / "Showcase Evaluation". No SQL needed.
+- `eval|0-3` belong to speech 1, `eval|4-7` to speech 2 (`slotListFor`).
+  Evaluators are dealt one speech at a time so a short list is spread evenly.
+- **🎲 Run the lucky draw** (VPE level) closes sign-ups and stores the whole
+  drawn order. The rest are a waiting list; "Fill N empty places" seats the
+  next in line. `draw.had` = everyone already seated once, so someone who gave
+  up a place is not handed it back.
+- `slotBlocked` returns true for spk/eval on a showcase, so members can't book
+  those slots directly.
+- Agenda template **🎭 Showcase**: one session per speech with its evaluations.
+  New agendas of a showcase meeting start with it; a saved sheet needs it picked.
 
 ## Changed 2026-12-22 — contest agenda: judges get 5 minutes for ballots, was 3 (v179)
 
@@ -130,7 +154,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v179, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v180, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the

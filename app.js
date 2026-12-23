@@ -704,10 +704,11 @@ function slotList(){
 /* per-meeting overrides (admin-set): {speakers: N, tt: false} */
 function speakersFor(m){
   if(contestRolesOn(m))return 0;   /* a contest has contestants, not booked speakers */
+  if(showcaseOf(m))return showcaseOf(m).speeches;
   const def=(state.settings.roles.find(r=>r.id==='spk')||{count:3}).count||3;
   return (m&&m.config&&m.config.speakers!=null)?m.config.speakers:def;
 }
-function ttOn(m){ return contestRolesOn(m)||!(m&&m.config&&m.config.tt===false); }
+function ttOn(m){ return contestRolesOn(m)||!!showcaseOf(m)||!(m&&m.config&&m.config.tt===false); }
 /* educational session is a meeting property, so the agenda GENERATES its
    block and a refill can never lose it — a hand-added block lived only in
    one saved sheet and vanished on "Fill from bookings" */
@@ -853,12 +854,19 @@ async function roleExtra(mid,rid,d){
 function slotListFor(m){
   const out=[];
   for(const r of rolesOf(m)){
-    if(m&&!ttOn(m)&&(r.id==='ttm'||r.id==='tte'))continue;
+    if(m&&(!ttOn(m)||showcaseOf(m))&&(r.id==='ttm'||r.id==='tte'))continue;
+    const sc=showcaseOf(m);
     let count=roleBase(m,r);
     if(m&&(r.id==='spk'||r.id==='eval'))count=speakersFor(m);
     /* per-meeting extra people for a role (joint meeting: two SAAs, three
        presidents) — officers add them with ＋ on the meeting card */
     else if(m)count+=extraFor(m,r.id);
+    /* a showcase has several evaluators for each speech: eval|0-3 belong to
+       speech 1, eval|4-7 to speech 2 */
+    if(sc&&r.id==='eval'){
+      for(let i=0;i<sc.speeches*sc.evals;i++)out.push({key:'eval|'+i,role:r,label:`Speech ${Math.floor(i/sc.evals)+1} · Evaluator ${i%sc.evals+1}`});
+      continue;
+    }
     for(let i=0;i<count;i++)out.push({key:r.id+'|'+i,role:r,label:(count>1?r.name+' '+(i+1):r.name)});
   }
   /* a 🎓-flagged meeting carries a bookable slot for its guest/session
@@ -2476,9 +2484,12 @@ function viewBook(){
         <input type="text" class="grow wod-def" placeholder="meaning" value="${esc((m.wod||{}).def||'')}" onchange="setWod('${m.id}','def',this.value)">
         <input type="text" class="grow wod-sent" placeholder="example sentence" value="${esc((m.wod||{}).sent||'')}" onchange="setWod('${m.id}','sent',this.value)">
       </div>`:''}
+      ${showcaseOf(m)&&S.signupsOn?showcaseMemberHtml(m):''}
       ${contestOf(m)&&S.signupsOn?contestMemberHtml(m):`<div class="bookgrid">
       ${slots.map(s=>{
         const a=(m.assignments||{})[s.key];
+        /* the draw fills these; an empty one is not a role to book */
+        if(showcaseSlot(m,s.key)&&!(a&&a.memberId))return '';
         const durChip=(a&&(a.durationMin||0)>=LONG_MIN)?` <span class="chip gold" title="long-format speech">⏱ ${a.durationMin} min</span>`:'';
         if(a&&a.memberId===me.profileId)
           return `<div class="bookslot mine"><div><div class="rname">${esc(s.label)}</div><div class="holder">You${durChip}</div></div>
@@ -2506,7 +2517,7 @@ function viewBook(){
         return `<div class="bookslot open"><div><div class="rname">${esc(s.label)}</div><div class="holder muted">open</div></div>
           <button class="btn small" onclick="myBook('${m.id}','${s.key}',this)">Book</button></div>`;
       }).join('')}
-      </div>${backupMemberHtml(m)}`}</div>`;
+      </div>${showcaseOf(m)?'':backupMemberHtml(m)}`}</div>`;
   }
   return html;
 }
@@ -2584,8 +2595,11 @@ function contestMemberHtml(m){
    the top of Roles & Meetings to enter a contest themselves (owner, Dec 2026) */
 function myContestsHtml(){
   if(!S.signupsOn||!me)return '';
+  const sc=memberMeetings().filter(m=>showcaseOf(m)).map(m=>`<div class="card"><h3 style="margin:0">🎭 Join the showcase yourself — ${fmtDate(m.date)}</h3>
+    <div class="small muted">Same card members see. The draw is on the meeting card below.</div>
+    ${showcaseMemberHtml(m)}</div>`).join('');
   const ms=memberMeetings().filter(m=>contestOf(m));
-  return ms.map(m=>`<div class="card"><h3 style="margin:0">🏆 Enter a contest yourself — ${fmtDate(m.date)}</h3>
+  return sc+ms.map(m=>`<div class="card"><h3 style="margin:0">🏆 Enter a contest yourself — ${fmtDate(m.date)}</h3>
     <div class="small muted">Same card members see. The full sign-up list is on the meeting card below.</div>
     ${contestMemberHtml(m)}</div>`).join('');
 }
@@ -2622,10 +2636,235 @@ function contestLeave(mid,name){
   sync(api.delSignup(mid,me.profileId,name));
   render(); toast('Withdrawn from the '+name+' Contest');
 }
+/* ---- showcase meetings (v180, owner Dec 2026) ----
+   A practice day before the contests: a few speeches, several evaluators for
+   each one. Any member may opt in to Speeches OR Evaluations, never both, and
+   when sign-ups close an officer runs a lucky draw for the places. Other roles
+   are booked as usual; there is no Table Topics.
+     config.showcase = {speeches:2, evals:4, draw:{at, speech:[ids], eval:[ids]}}
+     config.contest  = {names:[], deadline}
+   The opt-ins live in contest_signups under two reserved names. The database
+   only accepts a member's own row before config.contest.deadline, so the
+   deadline is kept there; the empty names list keeps contestOf() null. The
+   whole drawn order is stored, so the people after the last place are a
+   waiting list and a dropped-out place goes to the next in line. */
+const SHOWCASE={speech:'Showcase Speech',eval:'Showcase Evaluation'};
+function showcaseOf(m){
+  const s=m&&m.config&&m.config.showcase; if(!s)return null;
+  return {...s,speeches:Math.max(1,Number(s.speeches)||2),evals:Math.max(1,Number(s.evals)||4)};
+}
+function showcaseSlot(m,key){ return /^(spk|eval)\|/.test(key)&&!!showcaseOf(m); }
+function showcaseDeadline(m){ return (((m||{}).config||{}).contest||{}).deadline||null; }
+function showcaseOpen(m){ const s=showcaseOf(m), d=showcaseDeadline(m); return !!(s&&!s.draw&&d&&new Date(d)>new Date()); }
+function showcaseIn(m,kind){
+  return S.signups.filter(x=>x.meeting_id===m.id&&x.contest===SHOWCASE[kind]).map(x=>memberById(x.profile_id))
+    .filter(x=>x&&!x.archived).sort((a,b)=>a.name.localeCompare(b.name));
+}
+function showcasePlaces(m,kind){ const s=showcaseOf(m); return kind==='speech'?s.speeches:s.speeches*s.evals; }
+function showcaseSeats(m){
+  const s=showcaseOf(m), out={speech:[],eval:[]};
+  for(let i=0;i<s.speeches;i++)out.speech.push('spk|'+i);
+  /* evaluators are dealt out one speech at a time, so a short list still
+     gives every speech about the same number */
+  for(let j=0;j<s.evals;j++)for(let i=0;i<s.speeches;i++)out.eval.push('eval|'+(i*s.evals+j));
+  return out;
+}
+function showcaseSeated(m){
+  const seats=showcaseSeats(m);
+  return new Set([...seats.speech,...seats.eval].map(k=>((m.assignments||{})[k]||{}).memberId).filter(Boolean));
+}
+/* drawn but without a place, in drawn order, and still opted in */
+function showcaseWaiting(m,kind){
+  const s=showcaseOf(m); if(!s||!s.draw)return [];
+  /* draw.had = everyone who ever got a place: giving it up means leaving the
+     line, or the next fill would hand the place straight back to them */
+  const seated=showcaseSeated(m), had=s.draw.had||[], inIt=new Set(showcaseIn(m,kind).map(x=>x.id));
+  return (s.draw[kind]||[]).filter(id=>inIt.has(id)&&!seated.has(id)&&!had.includes(id));
+}
+function shuffled(list){
+  const a=[...list], big=0x100000000;
+  for(let i=a.length-1;i>0;i--){
+    /* throw away the uneven tail so every order is equally likely */
+    const n=i+1, lim=big-big%n, buf=new Uint32Array(1);
+    do crypto.getRandomValues(buf); while(buf[0]>=lim);
+    const j=buf[0]%n; [a[i],a[j]]=[a[j],a[i]];
+  }
+  return a;
+}
+function showcaseMemberHtml(m){
+  const s=showcaseOf(m), open=showcaseOpen(m), d=showcaseDeadline(m);
+  const mine=['speech','eval'].find(k=>signedUp(m.id,me.profileId,SHOWCASE[k]));
+  const seated=showcaseSeated(m).has(me.profileId);
+  const wait=mine?showcaseWaiting(m,mine).indexOf(me.profileId):-1;
+  const opt=(k,icon,title,sub,does)=>{
+    const list=showcaseIn(m,k), on=mine===k;
+    return `<div style="flex:1 1 230px;min-width:0;padding:10px 12px;border:${on?2:1}px solid var(--${on?'gold':'line'});border-radius:10px;background:var(--surface)">
+      <div><b>${icon} ${title}</b></div>
+      <div class="small muted">${sub}</div>
+      ${open?(on
+        ?`<div class="row" style="margin-top:8px"><b class="grow">✓ You're in the draw</b><button class="btn ghost small" onclick="showcaseLeave('${m.id}')">Withdraw</button></div>`
+        :`<button class="btn small" style="margin-top:8px" onclick="showcaseJoin('${m.id}','${k}')">${mine?'Switch to '+does:'Choose '+does}</button>`):''}
+      <div class="small" style="margin-top:8px"><b>${list.length}</b> in the draw${list.length?': '+list.map(x=>x.id===me.profileId?'<b>You</b>':esc(titledName(x))).join(', '):''}</div>
+    </div>`;
+  };
+  return `<div class="contestbox" style="margin:8px 0;padding:12px;border:1px solid var(--gold);border-radius:10px;background:var(--gold-soft)">
+    <div><b>🎭 Showcase meeting</b> — practice for the contests</div>
+    <div class="small" style="margin:4px 0 10px">${open
+      ?`Choose <b>speeches</b> or <b>evaluations</b>, not both, by <b>${esc(fmtDeadline(d))}</b>. If more people choose one than there are places, a lucky draw decides.`
+      :s.draw?'The lucky draw is done.':'Sign-ups are closed. The lucky draw comes next.'}</div>
+    ${s.draw&&seated?`<div style="margin-bottom:10px"><b>🎉 You have a place</b> — see your role below.</div>`
+      :s.draw&&wait>=0?`<div style="margin-bottom:10px"><b>You're number ${wait+1} on the waiting list</b> for ${mine==='speech'?'speeches':'evaluations'}. If someone drops out, the next in line gets the place.</div>`:''}
+    <div style="display:flex;flex-wrap:wrap;gap:10px">
+      ${opt('speech','🎤','Speeches',`${s.speeches} place${s.speeches===1?'':'s'}`,'speeches')}
+      ${opt('eval','📝','Evaluations',`${s.speeches*s.evals} places · ${s.evals} for each speech`,'evaluations')}
+    </div>
+  </div>`;
+}
+let showcaseBusy=false;
+async function showcaseJoin(mid,kind){
+  const m=state.meetings.find(x=>x.id===mid); if(!m||showcaseBusy)return;
+  if(!showcaseOpen(m)){ toast('Sign-ups for the showcase have closed'); render(); return; }
+  await showcasePut(m,me.profileId,kind);
+  toast(kind==='speech'?"You're in the draw for speeches ✓":"You're in the draw for evaluations ✓");
+}
+/* one choice each: the other one is taken off before the new one goes on */
+async function showcasePut(m,pid,kind){
+  const other=kind==='speech'?'eval':'speech';
+  const had=signedUp(m.id,pid,SHOWCASE[other]), has=signedUp(m.id,pid,SHOWCASE[kind]);
+  S.signups=S.signups.filter(x=>!(x.meeting_id===m.id&&x.profile_id===pid&&x.contest===SHOWCASE[other]));
+  if(!has)S.signups.push({meeting_id:m.id,profile_id:pid,contest:SHOWCASE[kind],created_at:new Date().toISOString()});
+  showcaseBusy=true; render();
+  const job=(async()=>{ if(had)await api.delSignup(m.id,pid,SHOWCASE[other]); if(!has)await api.addSignup(m.id,pid,SHOWCASE[kind]); })().finally(()=>{ showcaseBusy=false; });
+  sync(job); try{ await job; }catch(e){}
+}
+function showcaseLeave(mid){
+  const m=state.meetings.find(x=>x.id===mid); if(!m||showcaseBusy)return;
+  if(!showcaseOpen(m)){ toast('Sign-ups have closed — ask an officer'); render(); return; }
+  for(const k of ['speech','eval'])if(signedUp(mid,me.profileId,SHOWCASE[k]))showcaseOff(mid,me.profileId,k);
+  render(); toast('Withdrawn from the showcase draw');
+}
+function showcaseOff(mid,pid,kind){
+  S.signups=S.signups.filter(x=>!(x.meeting_id===mid&&x.profile_id===pid&&x.contest===SHOWCASE[kind]));
+  sync(api.delSignup(mid,pid,SHOWCASE[kind]));
+}
+/* officer side */
+async function showcaseStart(mid){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  const held=Object.entries(m.assignments||{}).filter(([k,a])=>/^(spk|eval|ttm|tte)\|/.test(k)&&a&&a.memberId).map(([,a])=>(memberById(a.memberId)||{}).name).filter(Boolean);
+  if(held.length&&!await appConfirm(`Make this a showcase anyway?\n\nThese members are already booked as speakers, evaluators or for Table Topics: ${held.join(', ')}. The draw only fills empty places. To keep their turn, press Cancel and use ⏭ Shift bookings first.`,'Make showcase'))return;
+  m.config={...(m.config||{}),contest:{names:[],deadline:defaultContestDeadline(m)},showcase:{speeches:2,evals:4}};
+  if(!m.theme||/Contests?$/.test(m.theme))setTheme(mid,'Showcase Meeting');
+  saveMeetingConfig(m);
+}
+function showcaseSet(mid,k,v){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid), s=showcaseOf(m); if(!s)return;
+  const cfg={...(m.config||{})};
+  if(k==='deadline'){ if(!v)return; cfg.contest={names:[],deadline:new Date(v).toISOString()}; }
+  if(k==='speeches'||k==='evals')cfg.showcase={...cfg.showcase,[k]:Math.min(k==='evals'?6:5,Math.max(1,Number(v)||1))};
+  m.config=cfg; saveMeetingConfig(m);
+}
+async function showcaseStop(mid){
+  if(!fullOnly())return;
+  const m=state.meetings.find(x=>x.id===mid); if(!m)return;
+  if(!await appConfirm('Turn this back into a normal meeting?\n\nMembers will book speakers and evaluators the normal way again. Names already drawn keep their slots.','Back to normal'))return;
+  const cfg={...(m.config||{})}; delete cfg.contest; delete cfg.showcase; m.config=cfg;
+  saveMeetingConfig(m);
+}
+async function showcaseAdd(mid,kind,pid){
+  if(!isAdmin||showcaseBusy)return;
+  const m=state.meetings.find(x=>x.id===mid), mem=memberById(pid); if(!m||!mem)return;
+  await showcasePut(m,pid,kind);
+  toast(`${mem.name} added to ${kind==='speech'?'speeches':'evaluations'}`);
+}
+async function showcaseRemove(mid,kind,pid){
+  if(!isAdmin)return;
+  const mem=memberById(pid);
+  if(!await appConfirm(`Take ${mem?mem.name:'this member'} out of the draw for ${kind==='speech'?'speeches':'evaluations'}?`,'Remove'))return;
+  showcaseOff(mid,pid,kind); render(); toast('Removed');
+}
+/* First run: closes sign-ups, draws an order for each list and seats people
+   from the top. Later runs only fill empty places, from the same order. */
+async function showcaseDraw(mid){
+  if(!fullOnly())return;
+  let m=state.meetings.find(x=>x.id===mid), s=showcaseOf(m); if(!s)return;
+  const first=!s.draw, n={speech:showcaseIn(m,'speech').length,eval:showcaseIn(m,'eval').length};
+  if(first&&!await appConfirm(`Run the lucky draw now?\n\nSpeeches: ${n.speech} in the draw for ${showcasePlaces(m,'speech')} places.\nEvaluations: ${n.eval} in the draw for ${showcasePlaces(m,'eval')} places.\n\n${showcaseOpen(m)?'This closes the sign-ups. ':''}Everyone can see the result.`,'🎲 Draw'))return;
+  m=state.meetings.find(x=>x.id===mid); s=showcaseOf(m);
+  const draw={at:(s.draw||{}).at||new Date().toISOString(),had:[...((s.draw||{}).had||[])]}, seats=showcaseSeats(m), placed=[];
+  for(const k of ['speech','eval']){
+    const ids=showcaseIn(m,k).map(x=>x.id), old=((s.draw||{})[k]||[]);
+    /* someone an officer added after the draw joins at the end */
+    draw[k]=[...old,...shuffled(ids.filter(id=>!old.includes(id)))];
+  }
+  const cfg={...(m.config||{}),showcase:{...m.config.showcase,draw}};
+  if(showcaseOpen(m))cfg.contest={names:[],deadline:new Date().toISOString()};
+  m.config=cfg; saveMeetingConfig(m);
+  for(const k of ['speech','eval'])for(const key of seats[k]){
+    m=state.meetings.find(x=>x.id===mid);
+    if(((m.assignments||{})[key]||{}).memberId)continue;
+    const next=showcaseWaiting(m,k)[0]; if(!next)break;
+    bookLocal(mid,key,next); draw.had.push(next); placed.push(`${key.startsWith('spk')?'🎤':'📝'} ${slotListFor(m).find(x=>x.key===key).label}: ${(memberById(next)||{}).name}`);
+  }
+  m=state.meetings.find(x=>x.id===mid);
+  m.config={...(m.config||{}),showcase:{...m.config.showcase,draw}}; saveMeetingConfig(m);
+  await appDialog({msg:(placed.length?(first?'The draw is done':'Empty places filled')+'\n\n'+placed.join('\n'):'No one to place\n\nThere is no empty place, or nobody is waiting.'),cancel:null});
+}
+function showcaseText(m){
+  const s=showcaseOf(m); if(!s)return '';
+  const nm=id=>titledName(memberById(id)), at=k=>((m.assignments||{})[k]||{}).memberId;
+  let out=`🎭 *Showcase Meeting — ${fmtDate(m.date)}*`;
+  if(!s.draw){
+    out+=`\n\nChoose one in the app:\n🎤 *Speeches* — ${s.speeches} places\n📝 *Evaluations* — ${s.speeches*s.evals} places (${s.evals} for each speech)`
+      +`\n\nYou can choose speeches or evaluations, not both. If more people choose than there are places, we will do a lucky draw.`;
+    return out+(showcaseOpen(m)?`\n\nChoose by *${fmtDeadline(showcaseDeadline(m))}* 👇\n${APP_URL}`:'\n\nSign-ups are closed. The draw comes next.');
+  }
+  out+='\n\n🎲 *Lucky draw results*';
+  for(let i=0;i<s.speeches;i++){
+    out+=`\n\n*Speech ${i+1}:* ${at('spk|'+i)?nm(at('spk|'+i)):'open'}\nEvaluators:`;
+    for(let j=0;j<s.evals;j++){ const w=at('eval|'+(i*s.evals+j)); out+=`\n${j+1}. ${w?nm(w):'open'}`; }
+  }
+  for(const [k,t] of [['speech','speeches'],['eval','evaluations']]){ const w=showcaseWaiting(m,k); if(w.length)out+=`\n\n*Waiting list, ${t}:* ${w.map(nm).join(', ')}`; }
+  return out;
+}
+function showcaseCopy(mid){ const m=state.meetings.find(x=>x.id===mid); if(m)copyText(showcaseText(m),'Showcase message copied — paste it in WhatsApp'); }
+function showcaseAdminHtml(m){
+  const s=showcaseOf(m); if(!s||!S.signupsOn)return '';
+  const open=showcaseOpen(m), seated=showcaseSeated(m), seats=showcaseSeats(m);
+  /* places that can really be filled: empty ones with someone in line for them */
+  const fill=!s.draw?0:['speech','eval'].reduce((n,k)=>n+Math.min(
+    seats[k].filter(key=>!((m.assignments||{})[key]||{}).memberId).length,
+    showcaseWaiting(m,k).length+showcaseIn(m,k).filter(x=>!seated.has(x.id)&&!(s.draw[k]||[]).includes(x.id)).length),0);
+  return `<div class="card sub" style="margin-top:8px;border-color:var(--gold)">
+    <div class="row"><b class="grow">🎭 Showcase — members choose, a lucky draw decides</b>
+      <button class="btn ghost small" onclick="showcaseCopy('${m.id}')">📋 Copy ${s.draw?'results':'invitation'}</button>
+      ${isFull?`<button class="btn ghost small" onclick="showcaseStop('${m.id}')">Back to normal roles</button>`:''}</div>
+    ${isFull?`<div class="row small" style="margin-top:8px;flex-wrap:wrap">
+      <label class="muted">Speeches</label><input type="number" min="1" max="5" style="width:64px" value="${s.speeches}" onchange="showcaseSet('${m.id}','speeches',this.value)">
+      <label class="muted">Evaluators for each speech</label><input type="number" min="1" max="6" style="width:64px" value="${s.evals}" onchange="showcaseSet('${m.id}','evals',this.value)">
+      ${s.draw?'':`<label class="muted">Choose by</label><input type="datetime-local" style="width:auto" value="${localInputValue(showcaseDeadline(m)||defaultContestDeadline(m))}" onchange="showcaseSet('${m.id}','deadline',this.value)">`}
+      ${s.draw?'<span class="pill done">draw done</span>':open?'<span class="pill done">open</span>':'<span class="pill absent">closed</span>'}
+    </div>`:''}
+    <div style="display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:10px">
+    ${[['speech','🎤 Speeches'],['eval','📝 Evaluations']].map(([k,t])=>{
+      const list=showcaseIn(m,k), inIt=new Set([...showcaseIn(m,'speech'),...showcaseIn(m,'eval')].map(x=>x.id)), wait=showcaseWaiting(m,k);
+      const pool=state.members.filter(x=>!x.archived&&!x.external&&x.approved!==false&&!inIt.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name));
+      return `<div style="flex:1 1 260px;min-width:0"><b class="small">${t}</b> <span class="muted small">(${list.length} for ${showcasePlaces(m,k)} places)</span>
+        ${list.length?list.map(x=>`<div class="small row" style="padding:2px 0;gap:6px"><span class="grow">${esc(titledName(x))}${seated.has(x.id)?' <span class="pill done">place</span>':wait.includes(x.id)?` <span class="muted">· waiting ${wait.indexOf(x.id)+1}</span>`:''}</span>
+          <button class="btn ghost small" style="padding:0 8px" title="Take ${esc(x.name)} out of the draw" onclick="showcaseRemove('${m.id}','${k}','${x.id}')">✕</button></div>`).join(''):'<div class="small muted">nobody yet</div>'}
+        <select class="small" style="width:auto;max-width:100%;margin-top:4px" onchange="if(this.value){showcaseAdd('${m.id}','${k}',this.value);}">
+          <option value="">＋ Add a member…</option>${pool.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>`;
+    }).join('')}</div>
+    ${isFull?(s.draw
+      ?(fill?`<button class="btn small" style="margin-top:12px" onclick="showcaseDraw('${m.id}')">Fill ${fill} empty place${fill===1?'':'s'} from the waiting list</button>`:'')
+      :`<button class="btn" style="margin-top:12px" onclick="showcaseDraw('${m.id}')">🎲 Run the lucky draw</button>`):''}
+  </div>`;
+}
 /* officer side */
 function contestBtn(m){
   if(!isFull||!S.signupsOn)return '';
-  return contestOf(m)?'':`<button class="btn ghost small" onclick="contestStart('${m.id}')" title="Members sign up for contests instead of booking roles">🏆 Make contest meeting</button>`;
+  return contestOf(m)||showcaseOf(m)?'':`<button class="btn ghost small" onclick="showcaseStart('${m.id}')" title="Members choose Speech or Evaluation and a lucky draw picks who gets the places">🎭 Make showcase meeting</button> <button class="btn ghost small" onclick="contestStart('${m.id}')" title="Members sign up for contests instead of booking roles">🏆 Make contest meeting</button>`;
 }
 function contestStart(mid){
   if(!fullOnly())return;
@@ -2869,7 +3108,7 @@ function openSpkKey(m){
    officers hand it to someone of their choice from the schedule. Kept in
    meetings.config.blockedSlots, so no migration and it syncs like any other
    meeting change. Blocking only matters while the slot is empty. */
-function slotBlocked(m,key){ return ((((m||{}).config||{}).blockedSlots)||[]).includes(key); }
+function slotBlocked(m,key){ return showcaseSlot(m,key)||((((m||{}).config||{}).blockedSlots)||[]).includes(key); }
 function toggleSlotBlock(mid,key){
   const m=state.meetings.find(x=>x.id===mid); if(!m)return;
   const list=new Set((m.config||{}).blockedSlots||[]);
@@ -3288,7 +3527,7 @@ function meetingBookingCard(m){
       ${contestBtn(m)}
       ${isFull?`<button class="btn ghost small" onclick="toggleHidden('${m.id}')" title="${hiddenFromMembers(m)?'Members cannot see this meeting — show it again':'Hide this meeting from members until you are ready'}">${hiddenFromMembers(m)?'👁 Show to members':'🙈 Hide from members'}</button>`:''}
     </div>
-    <div class="row small" style="${contestRolesOn(m)?'display:none;':''}margin-top:8px;padding:6px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px">
+    <div class="row small" style="${contestRolesOn(m)||showcaseOf(m)?'display:none;':''}margin-top:8px;padding:6px 10px;background:var(--surface2);border:1px solid var(--line);border-radius:8px">
       <span class="muted">This meeting:</span>
       <span>🎤 Speakers <button class="btn ghost small" onclick="spkDelta('${m.id}',-1)" ${nSpk<=0?'disabled':''}>−</button>
         <b>&nbsp;${nSpk}&nbsp;</b><button class="btn ghost small" onclick="spkDelta('${m.id}',1)" ${nSpk>=8?'disabled':''}>＋</button>
@@ -3324,10 +3563,10 @@ function meetingBookingCard(m){
         const at=canDefer?bookedAt(m.id,s.key):null;
         const when=at?`booked ${new Date(at).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}`
                      :'booking time not recorded yet';
-        const blocked=slotBlocked(m,s.key);
+        const drawn=showcaseSlot(m,s.key), blocked=!drawn&&slotBlocked(m,s.key);
         return `<div class="slot"><label>${esc(s.label)}${extraCtl(m,s)}${specialCtl(m,s)}${(a&&(a.durationMin||0)>=LONG_MIN)?` <span class="pill other" title="long-format speech — one speaker slot fewer this meeting">⏱ ${a.durationMin}m</span>`:''}${blocked?` <span class="pill absent" title="Members cannot book this slot — you assign it from the dropdown">🚫 reserved</span>`:''}${isNext?` <span class="pill other" title="Booked last of the ${esc(roleNameById(rid))}s — gives way first">gives way</span>`:''}${canDefer&&isFull?`
             <button class="btn ghost small" style="float:right;padding:0 6px"
-              title="Move to a later meeting — ${esc(when)}" onclick="deferBooking('${m.id}','${s.key}')">⏩</button>`:''}${!(a&&a.memberId)?`
+              title="Move to a later meeting — ${esc(when)}" onclick="deferBooking('${m.id}','${s.key}')">⏩</button>`:''}${!(a&&a.memberId)&&!drawn?`
             <button class="btn ghost small" style="float:right;padding:0 6px"
               title="${blocked?'Unreserve — members can book it again':'Reserve for a special meeting — members cannot book it; you assign it from the dropdown'}"
               onclick="toggleSlotBlock('${m.id}','${s.key}')">${blocked?'🔓':'🚫'}</button>`:''}</label>
@@ -3339,7 +3578,8 @@ function meetingBookingCard(m){
       ${orphans.map(o=>esc(o.name)+' ('+esc(roleNameById(ridOf(o.key)))+')').join(', ')}
       <button class="btn ghost small" onclick="releaseOrphans('${m.id}')">Release</button></div>`:''}
     ${contestAdminHtml(m)}
-    ${nSpk?backupAdminHtml(m):''}
+    ${showcaseAdminHtml(m)}
+    ${nSpk&&!showcaseOf(m)?backupAdminHtml(m):''}
   </div>`;
 }
 /* Attendance is opt-out: everyone is present until someone says otherwise, so
@@ -3726,6 +3966,7 @@ function moveForward(mid,key,preferKey){
    evaluator's name if one travelled. */
 function moveEvaluatorWith(mid,spkKey,landed){
   if(ridOf(spkKey)!=='spk'||!landed)return null;
+  if(showcaseOf(state.meetings.find(x=>x.id===mid)))return null;   /* several evaluators per speech */
   const evKey='eval|'+spkKey.split('|')[1];
   const src=state.meetings.find(x=>x.id===mid); if(!src)return null;
   const ea=(src.assignments||{})[evKey];
@@ -3898,6 +4139,7 @@ async function spkDelta(mid,d){
   const m=state.meetings.find(x=>x.id===mid); if(!m)return;
   /* 0 is allowed: an Urdu night, an educational session or a Table-Topics-only
      meeting has no prepared speeches at all */
+  if(showcaseOf(m)){ toast('Change the places in the showcase box'); return; }
   const cur=speakersFor(m), next=Math.min(8,Math.max(0,cur+d));
   if(next===cur)return;
   if(d<0&&!isFull){
@@ -4225,6 +4467,7 @@ function openRolesMessage(mid){
   const ct=contestOf(m);
   if(ct&&S.signupsOn)return head+`\n\n🏆 *Contest meeting:* ${ct.names.map(n=>n+' Contest').join(' · ')}`
     +(contestOpen(m)?`\nWant to compete? Sign up in the app by *${fmtDeadline(ct.deadline)}* 👇\n${APP_URL}`:'\nSign-ups are closed — the line-up follows.');
+  if(showcaseOf(m)&&S.signupsOn&&!showcaseOf(m).draw)return showcaseText(m)+(open.length?`\n\n*Other roles still open:*\n`+open.map(s=>`• ${s.label}`).join('\n'):'')+booked+nudges;
   if(!open.length)return head+`\n\nEvery role is booked — see you there! 🎉`+booked+nudges;
   return head+`\n\nThese roles are still open:\n`+open.map(s=>`• ${s.label}`).join('\n')+booked+nudges
     +`\n\nFirst come, first served — book yours in the app or via the link attached 👇\n${APP_URL}`;
@@ -4250,8 +4493,10 @@ function rolePlayersMessage(mid){
   }
   if(filled.length)out+=`\n\n*Role players:*\n`+filled.join('\n');
   const asks=[];
+  const sc=showcaseOf(m);
   for(let i=0;i<speakersFor(m);i++){
-    const sm=memAt('spk|'+i), spk=sm&&titledFirst(sm), ev=nameAt('eval|'+i);
+    const sm=memAt('spk|'+i), spk=sm&&titledFirst(sm);
+    const ev=sc?Array.from({length:sc.evals},(_,j)=>nameAt('eval|'+(i*sc.evals+j))).filter(Boolean).join(', '):nameAt('eval|'+i);
     if(spk)asks.push(ev?`• ${spk} → please share your project details and evaluation form with ${ev}`
                        :`• ${spk} → your evaluator slot is still open; share your project details once it's booked`);
   }
@@ -5686,6 +5931,7 @@ const AgendaApp=(function(){
           <option value="joint">🤝 Joint Meeting</option>
           <option value="practice">🎯 Contest practice</option>
           <option value="contest">🏆 Contest</option>
+          <option value="showcase">🎭 Showcase</option>
         </select></label>
         <button class="btn ghost small" id="agPkKit" style="display:none" title="Add the National Anthem, Milli Naghma and a Quiz in the usual places">🇵🇰 Independence Day layout</button>
         <button class="btn ghost small" id="agTplSave" title="Every NEW meeting's agenda will start from this sheet's timings, line order and start time">⭐ Save as standard layout</button>
@@ -6437,7 +6683,8 @@ const AgendaApp=(function(){
     const map=roleMap(m);
     syncContestBlocks(m);
     /* respect a meeting configured with no prepared speeches */
-    const spkSlots=Math.max(0,speakersFor(m));
+    /* the showcase sheet has its own speech and evaluation lines */
+    const spkSlots=g('agTheme2').value==='showcase'?0:Math.max(0,speakersFor(m));
     const rows=speechBlock().rows;
     let cur=rows.filter(r=>r.kind==='speaker').length;
     while(cur<spkSlots){ rows.splice(rows.length-1,0,{kind:'speaker',fill:'spk',who:'TBD',preset:'std',dur:7}); cur++; }
@@ -6472,6 +6719,10 @@ const AgendaApp=(function(){
           /* minutes follow the entrants until someone types their own */
           if(r.dur===r.autoDur)r.dur=d;
           r.autoDur=d;
+        }
+        else if(r.fill==='scSpk'||r.fill==='scEval'){
+          const a=(m.assignments||{})[(r.fill==='scSpk'?'spk|':'eval|')+r.n], w=a&&a.memberId&&memberById(a.memberId);
+          r.who=w?tmName(w):BLANK;
         }
         else if(r.fill&&r.fill in map)r.who=map[r.fill]||BLANK;
       }
@@ -6910,6 +7161,38 @@ const AgendaApp=(function(){
         {k:'r_photo',act:agT('r_photo','Group Picture 📸'),who:agT('p_everyone','Everyone'),dur:1,autoMode:'manual',lights:['','','']}]}
     ];
   }
+  /* ---- 🎭 showcase sheet (v180) ---- one session per speech: the speech, time
+     for the evaluators to finish their notes, then their evaluations */
+  function showcaseBlocks(m){
+    const P=agT('p_blank','TBD'), s=showcaseOf(m), list=[];
+    for(let i=0;i<s.speeches;i++){
+      if(i===1)list.push({type:'break',dur:15});
+      list.push({type:'session',id:'showcase',k:'s_showcase',title:`Showcase Speech ${i+1}`,rows:[
+        {act:`TMOD introduces Speaker ${i+1}`,fill:'tmod',who:P,dur:1},
+        {act:`Speech ${i+1} <span class="role-note">(5 – 7 min)</span>`,fill:'scSpk',n:i,who:P,dur:7,autoMode:'manual',lights:['5','6','7']},
+        {act:'Evaluators finish their notes',who:'Evaluators',dur:5,autoMode:'manual',lights:['','','']},
+        ...Array.from({length:s.evals},(_,j)=>({act:`Evaluation ${j+1} <span class="role-note">(2 – 3 min)</span>`,fill:'scEval',n:i*s.evals+j,who:P,dur:3,autoMode:'manual',lights:['2','2.5','3']}))]});
+    }
+    return [
+      {type:'session',id:'opening',k:'s_sc_open',title:'Opening',rows:[
+        {k:'r_call',act:agT('r_call','Call to Order by SAA'),fill:'saa',who:P,dur:2},
+        {k:'r_sc_po',act:'Presidential Address',fill:'po',who:P,dur:3},
+        {k:'r_sc_open',act:'TMOD: welcome &amp; how the showcase works',fill:'tmod',who:P,dur:3}]},
+      ...list,
+      {type:'session',id:'speech',hide:true,title:'',rows:[]},
+      {type:'session',id:'eval',hide:true,title:'',rows:[]},
+      {type:'session',id:'awards',k:'s_sc_close',title:'Feedback &amp; Closing',rows:[
+        {k:'r_sc_ge',act:'General Evaluator: role reports &amp; feedback on the evaluations',fill:'ge',who:P,dur:7},
+        {k:'r_sc_rem',act:'Contest reminders',fill:'tmod',who:P,dur:2},
+        {k:'r_sc_end',act:'Closing Remarks',fill:'po',who:P,dur:2},
+        {k:'r_photo',act:agT('r_photo','Group Picture 📸'),who:agT('p_everyone','Everyone'),dur:1,autoMode:'manual',lights:['','','']}]}
+    ];
+  }
+  function useShowcaseLayout(m){
+    blocks=showcaseBlocks(m); g('agPrac').checked=false;
+    g('agTheme2').value='showcase'; sheetTheme='showcase'; applyTheme();
+    g('agBuf').value=0; g('agBufE').value=0; g('agBufO').value=0;
+  }
   /* a contest ticked or unticked later adds or removes just its own session */
   function syncContestBlocks(m){
     if(g('agTheme2').value!=='contest'||!contestOf(m))return;
@@ -6941,6 +7224,7 @@ const AgendaApp=(function(){
     if(saved){ applyAgState(saved); }
     else{
       const tpl=agTemplate(); if(tpl)useTemplate(tpl);
+      if(m&&showcaseOf(m))useShowcaseLayout(m);
       if(m&&contestRolesOn(m))useContestLayout(m);   /* a contest meeting's new sheet starts as a contest sheet */
       if(m)g('agDate').value=m.date;
       const no=nextNo(m); g('agNo').value=no; g('agChipNo').innerText=chipNo(no);
@@ -7035,8 +7319,10 @@ const AgendaApp=(function(){
         if(!applyPracticeLayout()){ g('agTheme2').value=prevTheme||''; return; }
       }else if(g('agTheme2').value==='contest'){
         if(prevTheme!=='contest'&&!applyContestLayout()){ g('agTheme2').value=prevTheme||''; return; }
-      }else if(g('agTheme2').value!=='practice'&&(g('agPrac').checked||prevTheme==='contest')){
-        if(!confirm('Leave the contest layout?\n\nThe agenda goes back to the standard layout: its lines and timings replace the contest ones. Names refill from the bookings.')){ g('agTheme2').value=prevTheme; return; }
+      }else if(g('agTheme2').value==='showcase'){
+        if(prevTheme!=='showcase'&&!applyShowcaseLayout()){ g('agTheme2').value=prevTheme||''; return; }
+      }else if(g('agTheme2').value!=='practice'&&(g('agPrac').checked||prevTheme==='contest'||prevTheme==='showcase')){
+        if(!confirm('Leave this layout?\n\nThe agenda goes back to the standard layout: its lines and timings replace the ones on this sheet. Names refill from the bookings.')){ g('agTheme2').value=prevTheme; return; }
         const t=agTemplate();
         if(t)useTemplate(t); else{ blocks=agDefaultBlocks(); g('agBuf').value=1; g('agBufE').value=1; g('agBufO').value=0; }
         g('agPrac').checked=false;
@@ -7067,7 +7353,7 @@ const AgendaApp=(function(){
       if(!t){ toast('No standard layout yet — set up a sheet and press ⭐ Save as standard layout'); return; }
       if(!confirm('Replace this meeting\'s layout with the standard one?\n\nTimings and line order on this sheet will change. Names are refilled from the bookings.'))return;
       useTemplate(t); g('agPrac').checked=false;
-      if(['practice','contest'].includes(g('agTheme2').value)){ g('agTheme2').value=''; sheetTheme=''; applyTheme(); }
+      if(['practice','contest','showcase'].includes(g('agTheme2').value)){ g('agTheme2').value=''; sheetTheme=''; applyTheme(); }
       ensureEduBlock(); applyBookings();
       placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
       agUrdu=g('agUr').checked; applyLanguage();
@@ -7123,6 +7409,18 @@ const AgendaApp=(function(){
       agUrdu=g('agUr').checked; applyLanguage();
       agRender(); updateDates(); queueAgSave();
       toast('Contest practice layout applied');
+      return true;
+    }
+    function applyShowcaseLayout(){
+      const m=state.meetings.find(x=>x.id===mid), s=showcaseOf(m);
+      if(!s){ toast('Make this a showcase meeting first: Roles & Meetings → 🎭 Make showcase meeting'); return false; }
+      if(!confirm(`Use the showcase layout for this meeting?\n\nIt replaces the lines and timings on this sheet with an opening, ${s.speeches} speeches with ${s.evals} evaluations each, and a closing. Names fill from the app.`))return false;
+      useShowcaseLayout(m);
+      if(/Contests?\s*$/.test(g('agTheme').innerText))g('agTheme').innerText=m.theme||'Showcase Meeting';
+      applyBookings();
+      agUrdu=g('agUr').checked; applyLanguage();
+      agRender(); updateDates(); queueAgSave();
+      toast('Showcase layout applied');
       return true;
     }
     function applyContestLayout(){
@@ -7652,7 +7950,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,
