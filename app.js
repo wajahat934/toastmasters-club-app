@@ -1133,7 +1133,7 @@ let viewAsMember=false;
 function actingAdmin(){ return isAdmin&&!viewAsMember; }
 function tabsFor(){
   if(isAdmin&&!viewAsMember)
-    return [['schedule','Roles & Meetings'],['agenda','Agenda'],['voting','Voting'],['members','Members'],['points','🏆 Points'],['dcp','DCP Goals'],['me','My Profile'],...(isFull?[['settings','Settings']]:[]),['practice','🧪 Practice']];
+    return [['schedule','Roles & Meetings'],['agenda','Agenda'],['voting','Voting'],['members','Members'],['points','🏆 Points'],...(isFull?[['dcp','DCP Goals']]:[]),['me','My Profile'],...(isFull?[['settings','Settings'],['practice','🧪 Practice']]:[])];   /* officers: fewer tabs, on purpose (owner, Dec 2026) */
   const t=[['book','Book a Role'],['points','🏆 Points'],['me','My Profile']];
   if(state&&vcMeetings().length){ t.push(['voting','Vote Counter']); t.push(['practice','🧪 Practice']); }
   return t;
@@ -3225,6 +3225,73 @@ async function myUnbook(mid,key,btn){
   }catch(e){ toast('Could not release: '+(e.message||e)); render(); }
 }
 
+/* ================= 🤝 MENTORS (Dec 2026) =================
+   settings.mentors = {menteeId: mentorId}: one mentor per member, so repeats
+   cannot happen, and two people may mentor each other. null = removed. Each
+   change saves only its own entry (saveSettingsFields `sub`). Members see
+   their own two lines on My Profile; officers edit on Members → 🤝 Mentors. */
+function mentorOf(id){
+  const v=memberById(((state.settings||{}).mentors||{})[id]);
+  return v&&!v.archived&&v.id!==id?v:null;
+}
+function menteesOf(id){
+  return state.members.filter(m=>!m.archived&&(mentorOf(m.id)||{}).id===id).sort((a,b)=>a.name.localeCompare(b.name));
+}
+function myMentorHtml(id){
+  const mentor=mentorOf(id), mentees=menteesOf(id);
+  if(!mentor&&!mentees.length)return '';
+  return `<div class="sect">
+    ${mentor?`<div><b>My mentor:</b> ${esc(mentor.name)}</div>`:''}
+    ${mentees.length?`<div><b>My mentee${mentees.length>1?'s':''}:</b> ${mentees.map(m=>esc(m.name)).join(', ')}</div>`:''}
+  </div>`;
+}
+/* always start from the server's list, so two officers never work on old pairs */
+async function mentorsOpen(){ memView='mentors'; render(); await refreshSettings(); if(tab==='members'&&memView==='mentors')render(); }
+function mentorRow(mem){
+  const cur=(mentorOf(mem.id)||{}).id||'';
+  const all=state.members.filter(m=>!m.archived&&m.id!==mem.id&&(m.approved||!m.hasAccount)).sort((a,b)=>a.name.localeCompare(b.name));
+  const opts=l=>l.map(m=>`<option value="${m.id}" ${m.id===cur?'selected':''}>${esc(m.name)}</option>`).join('');
+  const guests=all.filter(m=>m.external);
+  return `<div class="mentrow"><span>${esc(mem.name)}</span>
+    <select aria-label="Mentor for ${esc(mem.name)}" onchange="mentorSet('${mem.id}',this.value)">
+      <option value="">${cur?'No mentor':'Choose a mentor…'}</option>
+      ${opts(all.filter(m=>!m.external))}${guests.length?`<optgroup label="From other clubs">${opts(guests)}</optgroup>`:''}
+    </select></div>`;
+}
+function mentorsHtml(){
+  const mems=state.members.filter(m=>!m.archived&&!m.external&&(m.approved||!m.hasAccount)).sort((a,b)=>a.name.localeCompare(b.name));
+  const none=mems.filter(m=>!mentorOf(m.id));
+  const mentors=state.members.map(m=>({m,l:menteesOf(m.id)})).filter(x=>x.l.length).sort((a,b)=>a.m.name.localeCompare(b.m.name));
+  return `<p class="small muted" style="margin:0 0 10px">Pick a mentor next to a member's name. It saves by itself, and both see it on My Profile.</p>
+    ${none.length?`<div class="card" style="border-color:var(--gold)"><h3 style="margin:0 0 6px">No mentor yet (${none.length})</h3>${none.map(mentorRow).join('')}</div>`:''}
+    ${mentors.map(x=>`<div class="card"><h3 style="margin:0 0 6px">${esc(x.m.name)} <span class="muted small">mentors ${x.l.length}</span></h3>${x.l.map(mentorRow).join('')}</div>`).join('')}`;
+}
+async function mentorSet(id,to){
+  const mem=memberById(id), old=mentorOf(id), nu=to?memberById(to):null;
+  if(!mem||!actingAdmin()||(to&&(!nu||to===id))){ render(); return; }
+  if(old&&!await appConfirm(nu?`Change ${mem.name}'s mentor from ${old.name} to ${nu.name}?`:`Remove ${old.name} as ${mem.name}'s mentor?`,nu?'Change':'Remove')){ render(); return; }
+  mentorSave({[id]:nu?nu.id:null},nu?`${nu.name} now mentors ${mem.name}`:`${mem.name} has no mentor now`);
+}
+function mentorSave(patch,msg){
+  const before=state.settings.mentors||{}, ids=Object.keys(patch);
+  state.settings.mentors={...before,...patch}; S.settings=state.settings;
+  saveSettingsFields(['mentors'],{mentors:ids},ok=>{
+    if(ok){ if(msg)toast(msg); return; }
+    /* not saved: put the old pair back on screen, never show a pair that is not real */
+    const back={...(state.settings.mentors||{})}; for(const k of ids)back[k]=before[k]||null;
+    state.settings.mentors=back; S.settings=state.settings; render();
+    toast('Not saved. Check your internet and try again, or ask the full admin.');
+  });
+  render();
+}
+/* a duplicate entry was merged away: its pairs move to the entry that stays */
+function mentorMerge(fromId,intoId){
+  const map=state.settings.mentors||{}, patch={};
+  for(const [k,v] of Object.entries(map))if(v===fromId&&k!==fromId)patch[k]=k===intoId?null:intoId;
+  if(map[fromId]){ patch[fromId]=null; if(!map[intoId]&&map[fromId]!==intoId)patch[intoId]=map[fromId]; }
+  if(Object.keys(patch).length)mentorSave(patch);
+}
+
 /* ================= MEMBER: own profile ================= */
 function lvlChipsFor(cl){
   return `<span class="lvl">${[1,2,3,4,5].map(l=>`<span class="${l<=cl?'done':''}">${l}</span>`).join('')}</span>`;
@@ -3375,6 +3442,7 @@ function viewMe(){
       <div><label class="small muted">🎂 Birthday (optional — the club will wish you)</label><br>
         ${bdaySelects(mem.id,mem.birthday)}</div>
     </div>
+    ${myMentorHtml(mem.id)}
     ${pathsBlock(mem)}
     <div class="sect"><h3>Level completions</h3>
       ${(mem.awards||[]).map(a=>`<span class="chip gold">${a.path?esc(a.path)+' · ':''}Level ${esc(a.level)} · ${fmtDate(a.date)}</span>`).join('')||'<span class="muted small">none recorded yet — completions are recorded by the officers</span>'}
@@ -4545,6 +4613,7 @@ function copyRolePlayers(mid){ copyText(rolePlayersMessage(mid),'Role list copie
 /* ================= ADMIN: members & accounts ================= */
 let memView='roster';
 function viewMembers(){
+  if(!isFull&&['matrix','signup','urdu'].includes(memView))memView='roster';   /* hidden for officers */
   const {h,abs}=roleHistory();
   const pending=state.members.filter(m=>m.hasAccount&&!m.approved&&!m.archived);
   let html=`<h2>Members</h2>`;
@@ -4572,11 +4641,13 @@ function viewMembers(){
   <p class="small muted" style="margin:6px 0 0">Members with accounts sign themselves up on the login page; you approve them above. Add people here only for roster-without-login (or guests).</p></div>
   <div class="row" style="margin-bottom:12px">
     <button class="btn ${memView==='roster'?'':'ghost'} small" onclick="memView='roster';render()">Roster</button>
-    <button class="btn ${memView==='matrix'?'':'ghost'} small" onclick="memView='matrix';render()">Role history matrix</button>
-    <button class="btn ${memView==='signup'?'':'ghost'} small" onclick="memView='signup';render()">Signup drive</button>
+    <button class="btn ${memView==='mentors'?'':'ghost'} small" onclick="mentorsOpen()">🤝 Mentors</button>
+    ${isFull?`<button class="btn ${memView==='matrix'?'':'ghost'} small" onclick="memView='matrix';render()">Role history matrix</button>`:''}
+    ${isFull?`<button class="btn ${memView==='signup'?'':'ghost'} small" onclick="memView='signup';render()">Signup drive</button>`:''}
     <button class="btn ${memView==='sug'?'':'ghost'} small" onclick="memView='sug';render()">💡 Suggestions${S.suggestions.filter(s=>s.status==='new').length?' ('+S.suggestions.filter(s=>s.status==='new').length+')':''}</button>
-    <button class="btn ${memView==='urdu'?'':'ghost'} small" onclick="memView='urdu';render()">اردو نام</button>
+    ${isFull?`<button class="btn ${memView==='urdu'?'':'ghost'} small" onclick="memView='urdu';render()">اردو نام</button>`:''}
   </div>`;
+  if(memView==='mentors')return html+mentorsHtml();
   if(memView==='matrix')return html+roleMatrix(h,abs);
   if(memView==='signup')return html+signupDriveHtml();
   if(memView==='sug')return html+sugAdminHtml();
@@ -4795,7 +4866,7 @@ async function mergeProfiles(fromId,intoId){
     for(const g2 of S.goals)if(g2.profile_id===fromId)g2.profile_id=intoId;
     S.profiles=S.profiles.filter(p=>p.id!==fromId);
     Object.assign(into,patch);
-    rebuild(); render(); toast('Merged ✓');
+    rebuild(); mentorMerge(fromId,intoId); render(); toast('Merged ✓');
   }catch(e){ toast('Merge failed: '+(e.message||e)); }
 }
 async function approveMerge(pendId,rosterId){
@@ -7986,7 +8057,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,

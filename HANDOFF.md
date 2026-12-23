@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=181**.
+   every deploy or browsers serve the old `app.js`. Currently **v=182**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,28 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Changed 2026-12-23 — a simpler screen for Officers (v182)
+
+Officer level no longer sees the DCP Goals and 🧪 Practice tabs, nor Role history matrix / Signup drive /
+اردو نام on the Members tab. Hidden only (`isFull` checks in `tabsFor` and `viewMembers`); full admins keep
+everything. A co-officer runs the mentor list. A Vote Counter still gets Practice in the member view.
+
+## Added 2026-12-23 — 🤝 mentor list (v182)
+
+Owner's rule no. 1: very simple and foolproof. Officers: Members → 🤝 Mentors, pick a mentor next to a name
+(saves by itself; changing or removing asks first). Members: "My mentor" / "My mentees" on My Profile, shown
+only when there is something to show.
+
+- `settings.mentors = {menteeId: mentorId}`, null = removed. One mentor per member; two people can mentor each
+  other; nobody can mentor themselves. Each change saves only its own entry (`mentorSave`, `sub`), and a failed
+  save puts the old pair back on screen.
+- Merging duplicate members moves their pairs (`mentorMerge`). A deactivated or deleted mentor counts as none.
+- Full admins need no SQL. For OFFICERS run `migrations/2026-12-23-mentors-officers.sql` (after the
+  officer-level one); until then their save is refused with a message.
+- The pairs are in the settings row, so the data reaches every signed-in member's phone, though the screens show each
+  member only their own.
+- A bigger feature (speaking path) is parked on local branch `growth-path`; it also uses v182, so bump it.
 
 ## Changed 2026-12-23 — showcase: Timer and SAA are drawn too; one role per person (v181)
 
@@ -164,7 +186,7 @@ workflow fails every run (secrets never added) — nothing is backed up.
 
 ## Start here — state as of 2026-11-24
 
-**Live at v181, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
+**Live at v182, repo clean. Officer level + announce-winners shipped; both SQL files wait for the owner.** The owner is the club's VPE and one of three
 admins. The club runs live voting in meetings, so `main` is production.
 
 **Read first:** the dated "Added / Fixed / Changed" sections below, newest first — each names the
