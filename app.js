@@ -856,6 +856,9 @@ function slotListFor(m){
   for(const r of rolesOf(m)){
     if(m&&(!ttOn(m)||showcaseOf(m))&&(r.id==='ttm'||r.id==='tte'))continue;
     const sc=showcaseOf(m);
+    /* a showcase runs without these (owner, Dec 2026); one somebody already
+       holds stays until it is released, so nobody loses a role silently */
+    if(sc&&SHOWCASE_SKIP.includes(gameRoleKey(r.name))&&!Object.entries(m.assignments||{}).some(([k,a])=>k.split('|')[0]===r.id&&a&&a.memberId))continue;
     let count=roleBase(m,r);
     if(m&&(r.id==='spk'||r.id==='eval'))count=speakersFor(m);
     /* per-meeting extra people for a role (joint meeting: two SAAs, three
@@ -1416,8 +1419,41 @@ function latestWinners(){
   const fut=withPolls.filter(m=>m.date>todayStr()).sort((a,b)=>a.date<b.date?-1:1);
   return fut.length?{meeting:fut[0],polls:byM[fut[0].id]}:null;
 }
+/* contest placings are the "on top" special roles, named like "Table Topics –
+   1st place" (owner, Dec 2026) → [{contest, places:[{n,name}]}] */
+function contestPlacings(m){
+  const by={};
+  for(const sp of specialsOf(m)){
+    const a=(m.assignments||{})[sp.id+'|0'], mem=a&&a.memberId&&a.status!=='absent'&&memberById(a.memberId);
+    const hit=/\b(1st|2nd|3rd|first|second|third)\b/i.exec(sp.name||''); if(!sp.bonus||!mem||!hit)continue;
+    const n={1:1,2:2,3:3,f:1,s:2,t:3}[hit[1][0].toLowerCase()];
+    const short=sp.name.replace(hit[0],' ').replace(/\b(place|position|contest|winner)\b/gi,' ').replace(/[–—:()-]/g,' ').replace(/\s+/g,' ').trim();
+    /* "Humorous" → the meeting's own name for it, "Humorous Speech" */
+    const full=((((m.config||{}).contest||{}).names)||[]).find(x=>short&&x.toLowerCase().startsWith(short.toLowerCase()))||short;
+    const title=full?full+' Contest':'Contest';
+    (by[title]=by[title]||[]).push({n,name:mem.name});
+  }
+  return Object.entries(by).map(([contest,places])=>({contest,places:places.sort((a,b)=>a.n-b.n)}));
+}
+/* the newest past contest whose placings may be shown (same 8 pm rule as votes) */
+function latestContest(){
+  const m=state.meetings.filter(m=>!m.cancelled&&m.date<=todayStr()&&(actingAdmin()||winnersAutoOut(m))&&contestPlacings(m).length)
+    .sort((a,b)=>a.date<b.date?1:-1)[0];
+  return m?{meeting:m,list:contestPlacings(m)}:null;
+}
 function winnersBoardHtml(){
-  const lw=latestWinners(); if(!lw)return '';
+  let lw=latestWinners(); const ct=latestContest();
+  /* whichever is newer; both when they are the same meeting */
+  if(ct&&(!lw||lw.meeting.date<=ct.meeting.date||lw.meeting.date>todayStr())){
+    const votes=lw&&lw.meeting.id===ct.meeting.id?lw.polls:[];
+    return `<div class="card" style="border-color:var(--gold)">
+      <h3 style="margin:0 0 6px">🏆 Contest results — ${fmtDate(ct.meeting.date)}</h3>
+      ${ct.list.map(c=>`<div style="margin-top:8px"><div class="small muted">${esc(c.contest)}</div>
+        ${c.places.map(p=>`<span class="chip gold">${['🥇 1st','🥈 2nd','🥉 3rd'][p.n-1]}: <b>${esc(p.name)}</b></span>`).join(' ')}</div>`).join('')}
+      ${votes.length?`<div style="margin-top:8px">${votes.map(p=>`<span class="chip gold">${esc(p.category)}: <b>${esc(winnerName(p))}</b></span>`).join(' ')}</div>`:''}
+    </div>`;
+  }
+  if(!lw)return '';
   return `<div class="card" style="border-color:var(--gold)">
     <h3 style="margin:0 0 6px">🏆 Winners — ${fmtDate(lw.meeting.date)}</h3>
     ${lw.polls.map(p=>`<span class="chip gold">${esc(p.category)}: <b>${esc(winnerName(p))}</b></span>`).join(' ')}
@@ -2655,6 +2691,7 @@ const SHOWCASE={speech:'Showcase Speech',eval:'Showcase Evaluation',timer:'Showc
 /* v181: one Timer and one SAA are drawn too. One person, one role: someone in
    the draw can't book another role, someone with a role can't join the draw. */
 const SCK=Object.keys(SHOWCASE);
+const SHOWCASE_SKIP=['ge','vc','gram','ah'];   /* roles a showcase does not have */
 const SCN={speech:{icon:'🎤',title:'Speeches',one:'speeches'},eval:{icon:'📝',title:'Evaluations',one:'evaluations'},
   timer:{icon:'⏱',title:'Timer',one:'Timer'},saa:{icon:'🚪',title:'Sergeant at Arms (SAA)',one:'SAA'}};
 function showcaseOf(m){
@@ -6884,7 +6921,7 @@ const AgendaApp=(function(){
                 ah:/ah[- ]?counter/i,jm:/joke/i,cam:/camera/i};
   function placeSupRoles(m){
     const map=m?roleMap(m):{};
-    const has=k=>SUP_RE[k]&&state.settings.roles.some(r=>SUP_RE[k].test(String(r.name).trim()));
+    const has=k=>SUP_RE[k]&&!(showcaseOf(m)&&SHOWCASE_SKIP.includes(k))&&state.settings.roles.some(r=>SUP_RE[k].test(String(r.name).trim()));
     document.querySelectorAll('#agSheet [data-sup]').forEach(el=>{
       const k=el.dataset.sup;
       el.parentElement.style.display=(!SUP_RE[k]||has(k)||map[k])?'':'none';
@@ -7289,7 +7326,7 @@ const AgendaApp=(function(){
       {type:'session',id:'speech',hide:true,title:'',rows:[]},
       {type:'session',id:'eval',hide:true,title:'',rows:[]},
       {type:'session',id:'awards',k:'s_sc_close',title:'Feedback &amp; Closing',rows:[
-        {k:'r_sc_ge',act:'General Evaluator: role reports &amp; feedback on the evaluations',fill:'ge',who:P,dur:7},
+        {k:'r_sc_ge',act:'TMOD: feedback on the speeches &amp; evaluations',fill:'tmod',who:P,dur:7},
         {k:'r_sc_rem',act:'Contest reminders',fill:'tmod',who:P,dur:2},
         {k:'r_sc_end',act:'Closing Remarks',fill:'po',who:P,dur:2},
         {k:'r_photo',act:agT('r_photo','Group Picture 📸'),who:agT('p_everyone','Everyone'),dur:1,autoMode:'manual',lights:['','','']}]}
