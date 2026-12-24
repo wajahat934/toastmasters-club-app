@@ -10,6 +10,7 @@ cd "$(git rev-parse --show-toplevel)"
 fail(){ echo "PRECHECK FAIL: $1"; exit 1; }
 
 node --check app.js || fail "app.js does not parse"
+node --input-type=module --check < path.js || fail "path.js does not parse"
 
 for f in app.js index.html demo/index.html; do
   grep -q "Â" "$f" && fail "mojibake (double-encoded UTF-8) in $f" || true

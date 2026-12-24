@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=188**.
+   every deploy or browsers serve the old `app.js`. Currently **v=189**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -33,7 +33,7 @@
 
 ---
 
-## Changed 2026-12-24 — opens at once, and taps never disappear (v188)
+## Changed 2026-12-24 — opens at once, and taps never disappear (v189)
 
 - `earlyPaint` shows the device's saved copy (kept 30 days) before any network call, only for the login stored there.
 - supabase-js is our own file, `vendor/supabase-2.121.0.js` (from npm, unchanged). To update it: new file name,
@@ -43,6 +43,21 @@
 - Unsent votes are kept on the device (`pendingVotes.v1`) and sent at the next opening, for up to 12 hours.
 - `renderLive` waits for typing and fingers, and puts half-written text back. `Booking…` survives redraws.
 - Officers can read the saved copy but not change it until fresh data arrives (`waitingForFresh`).
+
+## Added 2026-12-24 — 🌱 private speaking path with points and badges (v188)
+
+A member's own page: six steps to the Ice Breaker, a score, 10 badges, short confetti. Replaces the parked `growth-path` branch.
+
+- **Needs `migrations/2026-12-24-speaking-path.sql`.** Until it runs, nothing shows. Tested on PGlite (27 checks).
+- Private by database rule: only the member and the full admin who started the path (`coach_id`) can read it. Not other
+  admins or officers. Start: Members → open the member → "Start a path" (full admins, member must have an account).
+- **Speed:** the page is `path.js` (~7 KB gzipped, no library), imported only for people who have a path. Everyone else
+  makes one tiny check 4 s after opening (`pathBoot`, `pathCheck`). Not in the device snapshot, not realtime.
+- Score and badges are worked out from `speaking_path_log` rows (`calc` in path.js), never stored, and are separate from the
+  club points. No streaks and no lost points, on purpose. Tag roles and the speech are read from the bookings.
+- Merging a member away deletes their path (cascade).
+
+---
 
 ## Fixed 2026-12-23 — the chosen view survives a reload (v187)
 

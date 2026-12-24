@@ -280,6 +280,12 @@ const SupabaseApi={
        lite?none():q('dcp'),lite?none():q('agendas'),lite?none():q('birthday_changes',true),q('suggestions',true),backupsQ(),signupsQ()]);
     return {awards,goals,dcpRows,agendaRows,birthdayChanges,suggestions,backups,signups};
   },
+  /* 🌱 private speaking path: RLS returns only paths you are part of */
+  async pathLoad(){ const {data,error}=await sb.from('speaking_paths').select('*,speaking_path_log(ref)'); return error?null:data.map(p=>({...p,log:(p.speaking_path_log||[]).map(l=>l.ref)})); },
+  async pathStart(profile_id,coach_id,started){ const {error}=await sb.from('speaking_paths').insert({profile_id,coach_id,started}); if(error)throw error; },
+  async pathStop(pid){ const {error}=await sb.from('speaking_paths').delete().eq('profile_id',pid); if(error)throw error; },
+  async pathAdd(profile_id,ref){ const {error}=await sb.from('speaking_path_log').insert({profile_id,ref}); if(error&&error.code!=='23505')throw error; },
+  async pathDel(pid,refs){ const {error}=await sb.from('speaking_path_log').delete().eq('profile_id',pid).in('ref',refs); if(error)throw error; },
   async addBackup(meeting_id,profile_id){ const {error}=await sb.from('speaker_backups').insert({meeting_id,profile_id}); if(error)throw error; },
   async addSignup(meeting_id,profile_id,contest){ const {error}=await sb.from('contest_signups').insert({meeting_id,profile_id,contest}); if(error)throw error; },
   async delSignup(meeting_id,profile_id,contest){ const {error}=await sb.from('contest_signups').delete().eq('meeting_id',meeting_id).eq('profile_id',profile_id).eq('contest',contest); if(error)throw error; },
@@ -501,7 +507,7 @@ const DemoApi=(function(){
   const announcements=[{id:'annDemo',text:'🧪 Welcome to the training sandbox — everything here is sample data. Play any role freely!',created_at:new Date().toISOString()}];
   const birthdayChanges=[];
   const suggestions=[{id:'sug1',profile_id:profiles[1].id,text:'Can we start meetings 10 minutes earlier?',hide_name:false,status:'new',admin_note:null,created_at:new Date().toISOString()}];
-  const dcpRows=[],agendaRows=[],demoAssets={},demoBackups=[],demoSignups=[];
+  const dcpRows=[],agendaRows=[],demoAssets={},demoBackups=[],demoSignups=[],demoPaths=[];
   let settingsRows=[{id:1,data:defaultSettings()}];
   /* events arriving from another sandbox window: patch our own tables first
      (so tallies and later loads agree), then hand the event to the app */
@@ -556,6 +562,11 @@ const DemoApi=(function(){
       return {awards:cp(awards),goals:cp(goals),dcpRows:cp(dcpRows),agendaRows:cp(agendaRows),
         birthdayChanges:cp(birthdayChanges),suggestions:cp(suggestions),backups:cp(demoBackups),signups:cp(demoSignups)};
     },
+    async pathLoad(){ const my=(profiles.find(p=>p.auth_id===auth)||{}).id; return demoPaths.filter(p=>p.profile_id===my||p.coach_id===my).map(p=>({...p,log:[...p.log]})); },
+    async pathStart(profile_id,coach_id,started){ if(demoPaths.some(p=>p.profile_id===profile_id))throw {code:'23505',message:'duplicate key'}; demoPaths.push({profile_id,coach_id,started,log:[]}); },
+    async pathStop(pid){ const i=demoPaths.findIndex(p=>p.profile_id===pid); if(i>=0)demoPaths.splice(i,1); },
+    async pathAdd(pid,ref){ const p=demoPaths.find(p=>p.profile_id===pid); if(p&&!p.log.includes(ref))p.log.push(ref); },
+    async pathDel(pid,refs){ const p=demoPaths.find(p=>p.profile_id===pid); if(p)p.log=p.log.filter(r=>!refs.includes(r)); },
     async addBackup(mid,pid){ if(!demoBackups.some(b=>b.meeting_id===mid&&b.profile_id===pid))demoBackups.push({meeting_id:mid,profile_id:pid,created_at:new Date().toISOString()}); },
     async addSignup(mid,pid,contest){ if(!demoSignups.some(b=>b.meeting_id===mid&&b.profile_id===pid&&b.contest===contest))demoSignups.push({meeting_id:mid,profile_id:pid,contest,created_at:new Date().toISOString()}); },
     async delSignup(mid,pid,contest){ const i=demoSignups.findIndex(b=>b.meeting_id===mid&&b.profile_id===pid&&b.contest===contest); if(i>=0)demoSignups.splice(i,1); },
@@ -1178,8 +1189,9 @@ function setMemberFirst(id,on){
 }
 function tabsFor(){
   if(isAdmin&&!viewAsMember)
-    return [['schedule','Roles & Meetings'],...(isFull?[['agenda','Agenda']]:[]),['voting','Voting'],['members','Members'],['points','🏆 Points'],...(isFull?[['dcp','DCP Goals']]:[]),['me','My Profile'],...(isFull?[['settings','Settings'],['practice','🧪 Practice']]:[])];   /* officers: fewer tabs, on purpose (owner, Dec 2026) */
+    return [['schedule','Roles & Meetings'],...(isFull?[['agenda','Agenda']]:[]),['voting','Voting'],['members','Members'],['points','🏆 Points'],...(isFull?[['dcp','DCP Goals']]:[]),...pathTab(),['me','My Profile'],...(isFull?[['settings','Settings'],['practice','🧪 Practice']]:[])];   /* officers: fewer tabs, on purpose (owner, Dec 2026) */
   const t=[['book','Book a Role'],['points','🏆 Points'],['me','My Profile']];
+  t.splice(1,0,...pathTab());
   if(state&&vcMeetings().length){ t.push(['voting','Vote Counter']); t.push(['practice','🧪 Practice']); }
   return t;
 }
@@ -1293,9 +1305,10 @@ function render(){
   else if(tab==='me')main.innerHTML=congratsHtml()+noticesHtml()+viewMe()+practiceToolHtml();
   else if(tab==='practice')main.innerHTML=viewPractice();
   else if(tab==='points')main.innerHTML=viewPoints();
+  else if(tab==='path')main.innerHTML=pathUI?pathUI.view():'<div class="empty">🌱 Loading…</div>';
   putScroll(keepScroll); markPendingTaps(main);
 }
-function setTab(t){ tab=t; try{localStorage.setItem('lastTab',t);}catch(e){} render(); window.scrollTo(0,0); if(t==='settings'||t==='agenda')refreshSettings(); }
+function setTab(t){ tab=t; try{localStorage.setItem('lastTab',t);}catch(e){} render(); window.scrollTo(0,0); if(t==='settings'||t==='agenda')refreshSettings(); if(t==='path')pathCheck().then(()=>{ if(tab==='path'&&pathUI)pathUI.greet(); }); }
 /* Settings is saved as ONE whole row, so a save from a stale tab silently
    undoes every settings change made elsewhere since that tab last loaded —
    that is how the Camera Master role vanished club-wide. Opening the Settings
@@ -3439,6 +3452,55 @@ function mentorMerge(fromId,intoId){
   if(Object.keys(patch).length)mentorSave(patch);
 }
 
+/* ================= 🌱 private speaking path =================
+   The page itself is path.js, imported only for people who have a path. This
+   part finds out whether there is one: at once if this device had one last
+   time, otherwise well after the app has opened, so nobody waits for it.
+   Not in the device snapshot, on purpose. */
+let pathUI=null, pathKind='', pathOn=false, pathP=null, pathWho=null;   /* pathKind: o = my own, c = I help someone */
+const pathKey=()=>'path:'+(me?me.profileId:'');
+function pathTab(){ return pathKind.includes('o')?[['path','🌱 My Path']]:pathKind.includes('c')&&actingAdmin()?[['path','🌱 Path']]:[]; }
+function pathBoot(){
+  if(pathWho===me.profileId)return;
+  pathWho=me.profileId; pathUI=null; pathKind=''; pathOn=false; pathP=null;
+  try{ pathKind=localStorage.getItem(pathKey())||''; }catch(e){}
+  if(pathKind)pathCheck(); else setTimeout(pathCheck,4000);
+}
+function pathCheck(){
+  if(!me)return Promise.resolve();
+  if(pathP)return pathP;
+  const who=me.profileId;
+  const p=pathP=(async()=>{
+    try{
+      const app=document.querySelector('script[src*="app.js"]');
+      const file=()=>import((app?app.src:'./app.js').replace('app.js','path.js'));
+      const early=pathKind&&!pathUI?file().catch(()=>null):null;   /* page and data side by side */
+      const rows=await api.pathLoad();
+      if(!me||me.profileId!==who||!rows)return;
+      pathOn=true;
+      const kind=(rows.some(x=>x.profile_id===who)?'o':'')+(rows.some(x=>x.coach_id===who)?'c':''), was=pathKind;
+      if(kind&&!pathUI){
+        const mod=(await early)||await file();
+        if(!me||me.profileId!==who)return;
+        pathUI=mod.default({api,esc,toast,fmtDate,tool:PRACTICE_TOOL_URL,today:todayStr,me:()=>me,member:memberById,
+          meetings:()=>state.meetings,roleName:roleNameById,roleKey:gameRoleKey,helping:actingAdmin,
+          bookTab:()=>actingAdmin()?'schedule':'book',confirm:appConfirm,render:()=>{ if(tab==='path')render(); },changed:()=>{ pathP=null; return pathCheck(); }});
+      }
+      if(pathUI&&!pathUI.busy())pathUI.set(rows);
+      pathKind=kind;
+      try{ kind?localStorage.setItem(pathKey(),kind):localStorage.removeItem(pathKey()); }catch(e){}
+      if((entered||painted)&&state&&(tab==='path'||kind!==was))renderLive();
+    }catch(e){ /* offline: try again when the tab is opened */ }
+  })().finally(()=>{ if(pathP===p)pathP=null; });
+  return p;
+}
+async function pathStart(pid){
+  const mem=memberById(pid); if(!mem||!fullOnly())return;
+  if(!await appConfirm(`Start a speaking path for ${mem.name}?\n\nThey get a "My Path" page with steps, points and badges. Only the two of you can see it.`,'Start'))return;
+  try{ await api.pathStart(pid,me.profileId,todayStr()); pathP=null; await pathCheck(); setTab('path'); toast('Path started'); }
+  catch(e){ toast(e.code==='23505'?`${mem.name} already has a path.`:'Could not start: '+(e.message||e)); }
+}
+
 /* ================= MEMBER: own profile ================= */
 function lvlChipsFor(cl){
   return `<span class="lvl">${[1,2,3,4,5].map(l=>`<span class="${l<=cl?'done':''}">${l}</span>`).join('')}</span>`;
@@ -4925,6 +4987,7 @@ function memberCard(mem,hist,absCount){
           <button class="btn small" onclick="admGoalAdd('${mem.id}')">Add goal</button>
         </div>
       </div>`}
+      ${isFull&&pathOn&&mem.hasAccount&&!mem.external&&mem.id!==me.profileId?`<div class="sect row small"><span class="grow">🌱 Private speaking path to the Ice Breaker</span><button class="btn small" onclick="pathStart('${mem.id}')">Start a path</button></div>`:''}
       <div class="sect"><h3>Roles completed</h3>${roleChips}</div>
       <div class="sect row">
         ${!isFull?'':`<select onchange="if(this.value){mergeProfiles('${mem.id}',this.value);}" style="width:auto" title="${mem.external?'This guest joined RTC (or signed up separately)? Merge their guest history into their RTC entry':'Combine this entry with another — bookings, history and awards merge'}">
@@ -7908,13 +7971,14 @@ async function writesSettled(ms){
 const WRITE_CALLS=['addBackup','delBackup','addSignup','delSignup','addSuggestion','updSuggestion','delSuggestion','markBcSeen',
   'addAnnouncement','delAnnouncement','createPoll','updatePoll','deletePoll','castVote','delVote','saveSettings','insertMeeting',
   'updateMeeting','book','adminAssign','unbook','setAsg','insertProfile','reassignData','updateProfile','deleteProfile',
-  'addAward','delAward','addGoal','updGoal','delGoal','saveDcp','saveAgenda','saveAsset'];
+  'addAward','delAward','addGoal','updGoal','delGoal','saveDcp','saveAgenda','saveAsset','pathStart','pathStop','pathAdd','pathDel'];
 const OTHER_CALLS=['session','refresh','signUp','resetPassword','updatePassword','signIn','signOut','myProfile','loadSettings',
   'loadCore','loadRest','loadVoting','loadActivity','loadAssets','loadAgenda','savePushSub','deletePushSub'];
 let libIsReady,signedInNow;
 const libReady=new Promise(r=>{ libIsReady=r; }), signedIn=new Promise(r=>{ signedInNow=r; });
 /* the screen can be up before the login is: a save made then waits its turn */
 function guardApi(a){
+  { const fn=a.pathLoad; a.pathLoad=async(...x)=>{ await signedIn; return fn.apply(a,x); }; }   /* an empty answer means "no path", so ask only when signed in */
   for(const n of OTHER_CALLS){ const fn=a[n]; if(typeof fn==='function')a[n]=async(...x)=>{ await libReady; return fn.apply(a,x); }; }
   for(const n of WRITE_CALLS){
     const fn=a[n]; if(typeof fn!=='function')continue;
@@ -8056,7 +8120,7 @@ function earlyPaint(){
     me={profileId:p.id,name:p.name};
     isAdmin=p.role==='admin'||p.role==='officer'; realFull=p.role==='admin';
     if(!paintSnapshot(p.id)){ me=null; return; }
-    applySavedView(); openSavedTab();
+    applySavedView(); pathBoot(); openSavedTab();
     render(); show('appWrap'); painted=true;
   }catch(e){ console.error(e); me=null; painted=false; show(''); }
 }
@@ -8087,7 +8151,7 @@ function wantVotesLive(){ return !!(me&&(isAdmin||vcMeetings().length)); }
 async function enterApp(profile){
   me={profileId:profile.id,name:profile.name};
   isAdmin=profile.role==='admin'||profile.role==='officer';
-  realFull=profile.role==='admin'; applySavedView();
+  realFull=profile.role==='admin'; applySavedView(); pathBoot();
   signedInNow();
   /* no early paint (first sign-in here): paint the device's copy now */
   if(!entered&&!painted&&paintSnapshot(profile.id)){
@@ -8308,7 +8372,7 @@ function bindAuth(){
   document.getElementById('pendingRefresh').addEventListener('click',route);
   document.getElementById('pendingOut').addEventListener('click',async()=>{ authLog('signout:pending-screen'); await api.signOut(); route(); });
   document.getElementById('signOut').addEventListener('click',async()=>{ authLog('signout:button'); try{localStorage.removeItem(SNAP_KEY);}catch(e){} await api.signOut();
-    entered=painted=snapReady=coreFresh=officerJobsDone=false; clearTimeout(reloadTimer); clearTimeout(snapTimer);
+    pathWho=null; entered=painted=snapReady=coreFresh=officerJobsDone=false; clearTimeout(reloadTimer); clearTimeout(snapTimer);
     pendingVotes.clear(); keepPendingVotes(); route(); });
   document.getElementById('viewAs').addEventListener('click',toggleMemberView);
   if(DEMO){
@@ -8321,7 +8385,7 @@ function bindAuth(){
 }
 
 /* ---------- boot ---------- */
-Object.assign(window,{sugSend,setMemberFirst,mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
+Object.assign(window,{pathStart,sugSend,setMemberFirst,mentorsOpen,mentorSet,showcaseStart,showcaseSet,showcaseStop,showcaseJoin,showcaseLeave,showcaseAdd,showcaseRemove,showcaseDraw,showcaseCopy,ptNextToggle,contestAdd,contestRemove,toggleHidden,contestJoin,contestLeave,contestStart,contestSet,contestStop,contestCopy,dcpWhoToggle,announceWinners,pAnnounce,actToggle,actPick,actFetch,renameCandidate,pRename,guestsToggle,specialAdd,specialDel,roleExtra,shiftOpen,shiftClose,shiftToggle,shiftLockToggle,shiftRun,backupJoin,backupLeave,backupPromote,backupRemove,dcpPlanBookAll,dcpPersonPick,dcpPersonCopy,printDcpPerson,dcpPlanReset,dcpPlanBook,printDcpPlan,dcpPlanSet,dcpPlanDel,dcpPlanAdd,dcpPlanToggle,printDcp,gameToggleMember,gameSet,gamePickMonth,gameToggleEdit,gameConfirm,gameUnconfirm,setTab,render,assign,setTheme,cancelMeeting,setOutcome,setActualRole,setReviewed,
   addMember,setMem,addAward,delAward,admGoalAdd,admGoalToggle,admGoalDel,approveMember,approveMerge,setRole,
   setUrduName,suggestUrduNames,
   authLogText,
