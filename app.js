@@ -177,7 +177,10 @@ function refreshRejected(){
 
 const SupabaseApi={
   async init(){
-    const {createClient}=await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+    /* vendor/supabase-*.js is loaded beside app.js (index.html); the CDN is
+       only the fallback for a load where that file did not arrive */
+    const {createClient}=window.supabase&&window.supabase.createClient?window.supabase
+      :await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm');
     sb=createClient(window.CLUB_CONFIG.SUPABASE_URL,window.CLUB_CONFIG.SUPABASE_ANON_KEY);
     /* re-route only on sign-out or the first sign-in; routine token
        refreshes must NOT re-enter the app (it would reset the current tab) */
@@ -1202,14 +1205,54 @@ function pickerOpen(){
   const ae=document.activeElement;
   return !!(ae&&ae.tagName==='SELECT'&&ae.closest('#main'));
 }
+/* A background redraw also waits while someone is typing, or has a finger on
+   the page: replacing a button between press and release swallows the tap. */
+let touchFrom=0, touchTo=0;
+document.addEventListener('pointerdown',()=>{ touchFrom=Date.now(); touchTo=0; },true);
+for(const ev of ['pointerup','pointercancel'])document.addEventListener(ev,()=>{ touchFrom=0; touchTo=Date.now(); },true);
+function isDraft(el){
+  if(el.tagName==='TEXTAREA')return el.value!==el.defaultValue;
+  if(el.type==='checkbox')return el.checked!==el.defaultChecked;
+  return el.tagName==='INPUT'&&!/^(radio|button|submit|file)$/.test(el.type)&&el.value!==el.defaultValue;
+}
+function holdRedraw(){
+  const ae=document.activeElement, now=Date.now();
+  return pickerOpen()||!!(ae&&ae.closest('#main')&&(ae.isContentEditable||(ae.type!=='checkbox'&&isDraft(ae))))
+    ||(touchFrom&&now-touchFrom<8000)||now-touchTo<350;
+}
 /* Polled rather than hung off blur/focusout: dismissing a native picker without
    choosing doesn't reliably fire either one, and a redraw that never arrives is
    worse than one that arrives a moment late. */
 function renderLive(){
-  if(!pickerOpen()){ render(); return; }
+  if(!holdRedraw()){ redrawKeepingDrafts(); return; }
   clearInterval(liveTimer);
-  liveTimer=setInterval(()=>{ if(!pickerOpen())render(); },300);
+  liveTimer=setInterval(()=>{ if(!holdRedraw())redrawKeepingDrafts(); },300);
 }
+/* half-written text and ticked boxes come back after a background redraw */
+function redrawKeepingDrafts(){
+  const was=[...document.querySelectorAll('#main input[id],#main textarea[id]')].filter(isDraft)
+    .map(el=>({id:el.id,box:el.type==='checkbox',v:el.type==='checkbox'?el.checked:el.value,d:el.type==='checkbox'?el.defaultChecked:el.defaultValue}));
+  render();
+  for(const w of was){
+    const el=document.getElementById(w.id); if(!el||!el.closest('#main'))continue;
+    if(w.box){ if(el.checked===w.d)el.checked=w.v; } else if(el.value===w.d)el.value=w.v;
+  }
+}
+/* role buttons whose answer is still on its way: "'meeting','slot'" -> label */
+const pendingTaps=new Map();
+function markPendingTaps(main){
+  if(!pendingTaps.size)return;
+  for(const b of main.querySelectorAll('button[onclick^="myBook("],button[onclick^="myUnbook("]'))
+    for(const [id,label] of pendingTaps)if(b.getAttribute('onclick').includes('('+id)){ b.disabled=true; b.textContent=label; }
+}
+/* Officers can look at the saved copy but not change things from it: their
+   saves write whole records, so an old copy could undo a newer change. */
+function waitingForFresh(){ return !!me&&actingAdmin()&&!coreFresh; }
+document.addEventListener('click',e=>{
+  const m=document.getElementById('main'); if(!m||!m.inert)return;
+  const r=m.getBoundingClientRect();
+  if(e.clientY>r.top&&e.clientY<r.bottom)toast('One moment — getting the latest club data. Then tap again.');
+},true);
 function render(){
   clearInterval(liveTimer);
   const keepScroll=grabScroll();
@@ -1228,6 +1271,7 @@ function render(){
     (id==='practice'?'<span class="tabbreak"></span>':'')+
     `<button class="${tab===id?'on':''}${id==='practice'?' practice':''}" onclick="setTab('${id}')">${label}</button>`).join('');
   const main=document.getElementById('main');
+  main.inert=waitingForFresh();
   if(tab==='schedule')main.innerHTML=noticesHtml()+winnersBoardHtml()+myContestsHtml()+annManagerHtml()+viewSchedule();
   else if(tab==='agenda'){
     /* the saved agendas are the LAST data to arrive (heaviest, and never in
@@ -1249,7 +1293,7 @@ function render(){
   else if(tab==='me')main.innerHTML=congratsHtml()+noticesHtml()+viewMe()+practiceToolHtml();
   else if(tab==='practice')main.innerHTML=viewPractice();
   else if(tab==='points')main.innerHTML=viewPoints();
-  putScroll(keepScroll);
+  putScroll(keepScroll); markPendingTaps(main);
 }
 function setTab(t){ tab=t; try{localStorage.setItem('lastTab',t);}catch(e){} render(); window.scrollTo(0,0); if(t==='settings'||t==='agenda')refreshSettings(); }
 /* Settings is saved as ONE whole row, so a save from a stale tab silently
@@ -1797,12 +1841,29 @@ async function paperVoter(pollId,pid,add){
    overlayPendingVotes() re-asserts it over anything a reload brings in. */
 const pendingVotes=new Map();   /* poll_id -> {key, tries} */
 let voteFlushing=false, voteRetryTimer=null;
+/* unsent votes are also kept on the device, so closing the app on bad internet
+   does not lose them; they go out the next time this person opens it */
+const PV_KEY='pendingVotes.v1';
+function keepPendingVotes(){
+  try{
+    if(pendingVotes.size&&me)localStorage.setItem(PV_KEY,JSON.stringify({pid:me.profileId,t:Date.now(),v:[...pendingVotes].map(([id,p])=>[id,p.key])}));
+    else localStorage.removeItem(PV_KEY);
+  }catch(e){}
+}
+function restorePendingVotes(){
+  try{
+    const o=JSON.parse(localStorage.getItem(PV_KEY)||'null');
+    if(!o||!me||o.pid!==me.profileId||Date.now()-o.t>12*36e5)return;
+    for(const [id,key] of o.v)if(!pendingVotes.has(id))pendingVotes.set(id,{key,tries:0});
+    overlayPendingVotes();
+  }catch(e){}
+}
 function castMyVote(pollId,key){
   const p=S.polls.find(p=>p.id===pollId); if(!p||p.status!=='open')return;
   if((p.paper_voters||[]).includes(me.profileId)){toast('You voted on paper for this one — thanks!');return;}
   const ex=S.votes.find(v=>v.poll_id===pollId&&v.voter===me.profileId);
   if(ex)ex.candidate_key=key; else S.votes.push({poll_id:pollId,voter:me.profileId,candidate_key:key});
-  pendingVotes.set(pollId,{key,tries:0});
+  pendingVotes.set(pollId,{key,tries:0}); keepPendingVotes();
   render(); toast('Vote recorded ✓');
   flushVotes();
 }
@@ -1816,13 +1877,13 @@ async function flushVotes(){
         await api.castVote(pollId,me.profileId,pv.key);
         /* drop only if the member hasn't tapped a different candidate since */
         const cur=pendingVotes.get(pollId);
-        if(cur&&cur.key===pv.key)pendingVotes.delete(pollId);
+        if(cur&&cur.key===pv.key){ pendingVotes.delete(pollId); keepPendingVotes(); }
       }catch(e){
         const msg=String(e&&e.message||e);
         /* a definitive refusal (voting closed, no permission) is not a network
            problem — retrying it forever would be lying to the member */
         if(/row-level security|permission|42501|403/i.test(msg)){
-          pendingVotes.delete(pollId);
+          pendingVotes.delete(pollId); keepPendingVotes();
           authLog('vote-rejected',{err:msg});
           S.votes=S.votes.filter(v=>!(v.poll_id===pollId&&v.voter===me.profileId));
           render(); toast('That vote could not be counted — voting may already be closed.');
@@ -1848,7 +1909,14 @@ function quickVoteRefresh(){
   if(voteRefreshing)return voteRefreshing;
   voteRefreshing=(async()=>{
     try{
-      const v=await api.loadVoting();
+      /* a tap made while this was downloading is newer than the download */
+      let v=null;
+      for(let i=0;i<3&&!v;i++){
+        if(!await writesSettled(8000))return;
+        const mark=writeMark(), got=await api.loadVoting();
+        if(mark===writeMark())v=got;
+      }
+      if(!v)return;
       const ids=new Set(v.pollIds);
       S.polls=[...S.polls.filter(p=>!ids.has(p.id)),...v.polls];
       S.votes=[...S.votes.filter(x=>!ids.has(x.poll_id)),...v.votes];
@@ -3275,13 +3343,15 @@ async function myBook(mid,key,btn){
   /* the tap must never feel dead: the button acknowledges it immediately,
      the server stays the referee for who actually got the slot */
   if(btn){ btn.disabled=true; btn.textContent='Booking…'; }
+  const tapId=`'${mid}','${key}'`; pendingTaps.set(tapId,'Booking…');
   try{
-    await api.book(mid,key,me.profileId,dur);
+    await api.book(mid,key,me.profileId,dur); pendingTaps.delete(tapId);
     /* stamped locally too, so give-way order is right straight away rather than
        only after the next full load (the DB default is authoritative) */
     S.assignments.push({meeting_id:mid,slot_key:key,profile_id:me.profileId,status:'booked',actual_role:null,booked_at:new Date().toISOString(),duration_min:dur});
     rebuild();render();toast((dur||0)>=LONG_MIN?`Booked ✓ — ${dur} min long-format`:'Booked ✓');
   }catch(e){
+    pendingTaps.delete(tapId);
     if(String(e.message||'').includes('duplicate')){ toast('Someone just took that slot'); await reload(); }
     else toast('Could not book: '+(e.message||e));
     render();
@@ -3294,11 +3364,12 @@ async function myUnbook(mid,key,btn){
     return;
   }
   if(btn){ btn.disabled=true; btn.textContent='Releasing…'; }
+  const tapId=`'${mid}','${key}'`; pendingTaps.set(tapId,'Releasing…');
   try{
-    await api.unbook(mid,key);
+    await api.unbook(mid,key); pendingTaps.delete(tapId);
     S.assignments=S.assignments.filter(a=>!(a.meeting_id===mid&&a.slot_key===key));
     rebuild();render();toast('Released');
-  }catch(e){ toast('Could not release: '+(e.message||e)); render(); }
+  }catch(e){ pendingTaps.delete(tapId); toast('Could not release: '+(e.message||e)); render(); }
 }
 
 /* ================= 🤝 MENTORS (Dec 2026) =================
@@ -7808,38 +7879,94 @@ function tallyPatch(pollId){
   }
   return hit;
 }
-let reloadInflight=null;
+let reloadInflight=null, reloadTimer=null, reloadFails=0;
 function reload(){
   if(reloadInflight)return reloadInflight;
-  reloadInflight=doReload().finally(()=>{ reloadInflight=null; });
+  reloadInflight=doReload().then(ok=>{ if(ok)reloadFails=0; else reloadSoon(); return ok; },e=>{ reloadFails++; reloadSoon(); throw e; })
+    .finally(()=>{ reloadInflight=null; });
   return reloadInflight;
 }
+/* a load that failed, or was held back by unsaved taps, tries again by itself */
+function reloadSoon(){
+  clearTimeout(reloadTimer);
+  reloadTimer=setTimeout(async()=>{
+    if(!me)return;
+    if(document.hidden||!navigator.onLine){ reloadSoon(); return; }
+    try{ if(await reload()){ renderLive(); await officerJobs(); renderLive(); } }catch(e){}
+  },Math.min(30000,5000*2**Math.min(3,reloadFails)));
+}
+/* Every save is counted (guardApi). A download that began before a save, or
+   while one was still going, is OLDER than what is on the screen, so it is
+   thrown away and fetched again instead of undoing what someone just did. */
+let writesOpen=0, writeSeq=0;
+const writeMark=()=>writeSeq+'|'+settingsWriteGen;
+async function writesSettled(ms){
+  const end=Date.now()+ms;
+  while(writesOpen||settingsSaving){ if(Date.now()>end)return false; await new Promise(r=>setTimeout(r,60)); }
+  return true;
+}
+const WRITE_CALLS=['addBackup','delBackup','addSignup','delSignup','addSuggestion','updSuggestion','delSuggestion','markBcSeen',
+  'addAnnouncement','delAnnouncement','createPoll','updatePoll','deletePoll','castVote','delVote','saveSettings','insertMeeting',
+  'updateMeeting','book','adminAssign','unbook','setAsg','insertProfile','reassignData','updateProfile','deleteProfile',
+  'addAward','delAward','addGoal','updGoal','delGoal','saveDcp','saveAgenda','saveAsset'];
+const OTHER_CALLS=['session','refresh','signUp','resetPassword','updatePassword','signIn','signOut','myProfile','loadSettings',
+  'loadCore','loadRest','loadVoting','loadActivity','loadAssets','loadAgenda','savePushSub','deletePushSub'];
+let libIsReady,signedInNow;
+const libReady=new Promise(r=>{ libIsReady=r; }), signedIn=new Promise(r=>{ signedInNow=r; });
+/* the screen can be up before the login is: a save made then waits its turn */
+function guardApi(a){
+  for(const n of OTHER_CALLS){ const fn=a[n]; if(typeof fn==='function')a[n]=async(...x)=>{ await libReady; return fn.apply(a,x); }; }
+  for(const n of WRITE_CALLS){
+    const fn=a[n]; if(typeof fn!=='function')continue;
+    a[n]=async(...x)=>{
+      const who=me&&me.profileId;
+      writesOpen++; writeSeq++;
+      try{
+        await signedIn;
+        if(who&&me&&me.profileId!==who)throw new Error('Someone else has signed in on this device.');
+        return await fn.apply(a,x);
+      }finally{ writesOpen--; writeSeq++; snapshotSoon(); }
+    };
+  }
+  return a;
+}
+let coreFresh=false;   /* the club's data has arrived from the server this session */
 async function doReload(){
   /* both halves fetch in parallel; the light half is applied — and painted —
      the moment it lands, without waiting for the agendas behind it */
   const lite=!isAdmin;
-  const restP=api.loadRest(lite,me&&me.profileId);
-  const core=await api.loadCore(lite);
-  S.profiles=core.profiles; S.meetings=core.meetings; S.assignments=core.assignments;
-  S.polls=core.polls||[]; S.votes=core.votes||[]; S.announcements=core.announcements||[];
-  S._hadSettings=!!(core.settingsRows[0]&&core.settingsRows[0].data&&core.settingsRows[0].data.roles);
-  S.settings=S._hadSettings?core.settingsRows[0].data:defaultSettings();
-  overlayPendingVotes();
-  rebuild();
-  if(entered)renderLive();
-  const rest=await restP;
-  S.awards=rest.awards; S.goals=rest.goals;
-  S.birthdayChanges=rest.birthdayChanges||[]; S.suggestions=rest.suggestions||[];
-  S.backupsOn=Array.isArray(rest.backups); S.backups=rest.backups||[];
-  S.signupsOn=Array.isArray(rest.signups); S.signups=rest.signups||[];
-  S.dcp={}; for(const r of rest.dcpRows)S.dcp[r.year]=r.data;
-  S.agendas={}; for(const r of rest.agendaRows)S.agendas[r.meeting_id]=r.data;
-  const firstAgendas=!agendasLoaded;
-  agendasLoaded=true;
-  rebuild();
-  if(firstAgendas&&entered&&tab==='agenda')render();   /* replace the loading note with the real sheet */
-  else if(entered&&tab==='agenda')AgendaApp.remoteChanged();   /* a sheet left open must not stay stale */
-  saveSnapshot();
+  for(let i=0;i<4;i++){
+    if(!await writesSettled(20000))break;
+    const mark=writeMark();
+    const restP=api.loadRest(lite,me&&me.profileId); restP.catch(()=>{});
+    const core=await api.loadCore(lite);
+    if(mark!==writeMark())continue;
+    S.profiles=core.profiles; S.meetings=core.meetings; S.assignments=core.assignments;
+    S.polls=core.polls||[]; S.votes=core.votes||[]; S.announcements=core.announcements||[];
+    S._hadSettings=!!(core.settingsRows[0]&&core.settingsRows[0].data&&core.settingsRows[0].data.roles);
+    S.settings=S._hadSettings?core.settingsRows[0].data:defaultSettings();
+    coreFresh=true;
+    overlayPendingVotes();
+    rebuild();
+    if(entered||painted)renderLive();
+    const rest=await restP;
+    if(mark!==writeMark())continue;
+    S.awards=rest.awards; S.goals=rest.goals;
+    S.birthdayChanges=rest.birthdayChanges||[]; S.suggestions=rest.suggestions||[];
+    S.backupsOn=Array.isArray(rest.backups); S.backups=rest.backups||[];
+    S.signupsOn=Array.isArray(rest.signups); S.signups=rest.signups||[];
+    S.dcp={}; for(const r of rest.dcpRows)S.dcp[r.year]=r.data;
+    S.agendas={}; for(const r of rest.agendaRows)S.agendas[r.meeting_id]=r.data;
+    const firstAgendas=!agendasLoaded;
+    agendasLoaded=true;
+    rebuild();
+    if(firstAgendas&&entered&&tab==='agenda')render();   /* replace the loading note with the real sheet */
+    else if(entered&&tab==='agenda')AgendaApp.remoteChanged();   /* a sheet left open must not stay stale */
+    snapReady=true; saveSnapshot();
+    return true;
+  }
+  authLog('reload-held',{open:writesOpen});
+  return false;
 }
 /* the agenda tab may not mount, and must never SAVE, before the saved sheets
    have arrived at least once this session */
@@ -7870,13 +7997,19 @@ function loadAgImages(){
    which would blow the storage quota. */
 const SNAP_KEY='tmSnap.v1';
 const snapAllowed=()=>!DEMO||localStorage.getItem('demoSnap')==='1';
+let snapReady=false, snapTimer=null;   /* ready = S holds a whole copy, not half of one */
+/* saved after every change too, so the next opening already shows it */
+function snapshotSoon(){ clearTimeout(snapTimer); snapTimer=setTimeout(saveSnapshot,400); }
+document.addEventListener('visibilitychange',()=>{ if(document.hidden)saveSnapshot(); });
+window.addEventListener('pagehide',()=>saveSnapshot());
 function saveSnapshot(){
-  if(!snapAllowed()||!me)return;
+  if(!snapReady||!snapAllowed()||!me)return;
   try{
     const s={...S.settings}; delete s.agendaAssets;
     localStorage.setItem(SNAP_KEY,JSON.stringify({profileId:me.profileId,t:Date.now(),
       d:{profiles:S.profiles,meetings:S.meetings,assignments:S.assignments,polls:S.polls,votes:S.votes,
-         announcements:S.announcements,awards:S.awards,goals:S.goals,settings:s,dcp:S.dcp}}));
+         announcements:S.announcements,awards:S.awards,goals:S.goals,settings:s,dcp:S.dcp,
+         signups:S.signups,signupsOn:S.signupsOn,backups:S.backups,backupsOn:S.backupsOn,suggestions:S.suggestions}}));
   }catch(e){ try{localStorage.removeItem(SNAP_KEY);}catch(e2){} }
 }
 function paintSnapshot(profileId){
@@ -7884,16 +8017,69 @@ function paintSnapshot(profileId){
   try{
     const snap=JSON.parse(localStorage.getItem(SNAP_KEY)||'null');
     if(!snap||snap.profileId!==profileId)return false;
-    if(Date.now()-snap.t>7*864e5)return false;
+    if(Date.now()-snap.t>30*864e5)return false;
     const d=snap.d; if(!d||!d.settings||!d.settings.roles)return false;
     Object.assign(S,{profiles:d.profiles||[],meetings:d.meetings||[],assignments:d.assignments||[],
       polls:d.polls||[],votes:d.votes||[],announcements:d.announcements||[],
-      awards:d.awards||[],goals:d.goals||[],settings:d.settings,dcp:d.dcp||{}});
-    rebuild();
+      awards:d.awards||[],goals:d.goals||[],settings:d.settings,dcp:d.dcp||{},
+      signups:d.signups||[],signupsOn:!!d.signupsOn,backups:d.backups||[],backupsOn:!!d.backupsOn,suggestions:d.suggestions||[]});
+    restorePendingVotes(); rebuild(); snapReady=true;
     return true;
   }catch(e){ return false; }
 }
 let entered=false;
+let painted=false;   /* the saved copy is on screen */
+function storedUserId(){
+  if(DEMO)return null;
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(/^sb-.*-auth-token$/.test(k)){ const o=JSON.parse(localStorage.getItem(k)); if(o&&o.refresh_token&&o.user)return o.user.id; }
+    }
+  }catch(e){}
+  return null;
+}
+function openSavedTab(){
+  const saved=localStorage.getItem('lastTab');
+  tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
+}
+/* Instant open: before anything is asked of the internet, show this device's
+   saved copy, but only to the person whose login is still stored here. The
+   normal start-up then checks the login and brings fresh data in behind it. */
+function earlyPaint(){
+  if(recoveryMode||!snapAllowed())return;
+  try{
+    const uid=storedUserId(); if(!uid)return;
+    const snap=JSON.parse(localStorage.getItem(SNAP_KEY)||'null');
+    const p=snap&&snap.d&&(snap.d.profiles||[]).find(x=>x.id===snap.profileId);
+    if(!p||p.auth_id!==uid||!p.approved||!p.active)return;
+    me={profileId:p.id,name:p.name};
+    isAdmin=p.role==='admin'||p.role==='officer'; realFull=p.role==='admin';
+    if(!paintSnapshot(p.id)){ me=null; return; }
+    applySavedView(); openSavedTab();
+    render(); show('appWrap'); painted=true;
+  }catch(e){ console.error(e); me=null; painted=false; show(''); }
+}
+/* the saved copy is showing but the login could not be checked yet */
+let routeTries=0;
+function routeLater(){
+  if(!routeTries)toast('Slow connection — showing your saved copy. It will update by itself.');
+  setTimeout(()=>{ if(!entered)route(); },Math.min(30000,3000*2**Math.min(4,routeTries++)));
+}
+let officerJobsDone=false;
+async function officerJobs(){
+  /* never from a saved copy: these write bookings and meetings */
+  if(!isAdmin||!coreFresh||officerJobsDone)return;
+  officerJobsDone=true;
+  /* first-ever run only: an EMPTY answer can also be a read the server
+     filtered out, and writing the defaults then would wipe the club's
+     roles, header and banner — so confirm the row is really missing */
+  if(!S._hadSettings)sync(api.loadSettings().then(row=>{
+    if(!(row&&row.data))return api.saveSettings(S.settings);
+  }));
+  await ensureMeetings();
+  autoFillStanding();
+}
 /* votes are readable only by admins and the meeting's Vote Counter (secret
    ballot) — only their screens listen for them; see api.subscribe */
 let liveOpts={};
@@ -7902,12 +8088,10 @@ async function enterApp(profile){
   me={profileId:profile.id,name:profile.name};
   isAdmin=profile.role==='admin'||profile.role==='officer';
   realFull=profile.role==='admin'; applySavedView();
-  /* instant open: paint the device's last snapshot while the fresh load runs */
-  let painted=false;
-  if(!entered&&paintSnapshot(profile.id)){
-    applySavedView();   /* again: the default sits in the settings just painted */
-    const saved=localStorage.getItem('lastTab');
-    tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
+  signedInNow();
+  /* no early paint (first sign-in here): paint the device's copy now */
+  if(!entered&&!painted&&paintSnapshot(profile.id)){
+    applySavedView(); openSavedTab();
     show('appWrap'); render(); painted=true;
   }
   try{ await reload(); }
@@ -7917,23 +8101,11 @@ async function enterApp(profile){
     authLog('entry-reload-failed',{err:String(e&&e.message||e)});
     toast('Could not refresh — showing the last saved data. Reconnecting…');
   }
-  if(isAdmin){
-    /* first-ever run only: an EMPTY answer can also be a read the server
-       filtered out, and writing the defaults then would wipe the club's
-       roles, header and banner — so confirm the row is really missing */
-    if(!S._hadSettings)sync(api.loadSettings().then(row=>{
-      if(!(row&&row.data))return api.saveSettings(S.settings);
-    }));
-    await ensureMeetings();
-    autoFillStanding();
-  }
+  await officerJobs();
   applySavedView();
-  if(!entered){
-    /* restore the last-used tab (survives page reloads / phone tab eviction) */
-    const saved=localStorage.getItem('lastTab');
-    tab=tabsFor().some(([id])=>id===saved)?saved:(actingAdmin()?'schedule':'book');
-  }
-  show('appWrap'); render();
+  if(!entered&&!painted){ restorePendingVotes(); openSavedTab(); }
+  if(painted||entered){ show('appWrap'); renderLive(); } else { show('appWrap'); render(); }
+  flushVotes();
   /* opening DIRECTLY onto these tabs must fetch fresh settings the same way
      clicking onto them does — a stale roles list edited here is how the
      Camera Master role kept getting erased */
@@ -8007,10 +8179,7 @@ async function enterApp(profile){
        so phones opened together do not keep refreshing together */
     setInterval(()=>{ if(!document.hidden)scheduleReload(isAdmin?400:Math.random()*60000); },300000);
     setInterval(dateRollCheck,60000);
-    window.addEventListener('online',()=>{ authLog('browser:online'); flushVotes(); route(); });
     window.addEventListener('offline',()=>authLog('browser:offline'));
-    /* an unsent vote dies with the page — warn before the tab closes on one */
-    window.addEventListener('beforeunload',e=>{ if(pendingVotes.size){ e.preventDefault(); e.returnValue=''; } });
     pushInit();   /* reads this device's alert state; never awaited */
     setTimeout(pruneSwCache,15000);
     document.addEventListener('visibilitychange',()=>{ if(!document.hidden)dateRollCheck(); });
@@ -8045,8 +8214,9 @@ async function route(){
         /* offline with a stored session: hold, do not send them to sign in */
         authLog('route:offline-hold');
         toast('Offline — you are still signed in, reconnecting…');
-        if(entered)return;
+        if(entered||painted)return;
       }
+      if(!session&&painted&&!entered&&hasStoredSession()){ routeLater(); return; }
     }
     /* the emailed link signs them in for real, so this check must come before
        the session check — otherwise they land straight in the app and the
@@ -8057,7 +8227,7 @@ async function route(){
     if(!profile){ authLog('route:no-profile'); show('authWrap'); return; }
     if(!profile.approved||!profile.active){ show('pendingWrap'); return; }
     await enterApp(profile);
-  }catch(e){ console.error(e); toast('Error: '+(e.message||e)); }
+  }catch(e){ console.error(e); if(painted&&!entered)routeLater(); else toast('Error: '+(e.message||e)); }
 }
 
 /* ---------- auth UI ---------- */
@@ -8137,7 +8307,9 @@ function bindAuth(){
   });
   document.getElementById('pendingRefresh').addEventListener('click',route);
   document.getElementById('pendingOut').addEventListener('click',async()=>{ authLog('signout:pending-screen'); await api.signOut(); route(); });
-  document.getElementById('signOut').addEventListener('click',async()=>{ authLog('signout:button'); try{localStorage.removeItem(SNAP_KEY);}catch(e){} await api.signOut(); entered=false; route(); });
+  document.getElementById('signOut').addEventListener('click',async()=>{ authLog('signout:button'); try{localStorage.removeItem(SNAP_KEY);}catch(e){} await api.signOut();
+    entered=painted=snapReady=coreFresh=officerJobsDone=false; clearTimeout(reloadTimer); clearTimeout(snapTimer);
+    pendingVotes.clear(); keepPendingVotes(); route(); });
   document.getElementById('viewAs').addEventListener('click',toggleMemberView);
   if(DEMO){
     document.getElementById('demoBanner').style.display='';
@@ -8262,15 +8434,24 @@ function withLag(a){
   for(const k of Object.keys(a)){
     const v=a[k];
     out[k]=typeof v==='function'
-      ?async(...args)=>{ const d=Number(localStorage.getItem('demoLag')||0); if(d)await new Promise(r=>setTimeout(r,d)); return v.apply(a,args); }
+      ?async(...args)=>{ const d=Number(localStorage.getItem('demoLag')||0); const half=()=>d?new Promise(r=>setTimeout(r,d/2)):null;
+         await half(); const got=await v.apply(a,args); await half(); return got; }   /* half before, half after: an answer can be out of date when it lands */
       :v;
   }
   return out;
 }
 (async function boot(){
-  api=serialiseWrites(DEMO?withLag(DemoApi):SupabaseApi);
+  api=guardApi(serialiseWrites(DEMO?withLag(DemoApi):SupabaseApi));
   bindAuth();
+  earlyPaint();
   initInstall();
-  await api.init();
+  window.addEventListener('online',()=>{ authLog('browser:online'); flushVotes(); route(); });
+  /* an unsent vote waits on this device — still warn before the tab closes on one */
+  window.addEventListener('beforeunload',e=>{ if(pendingVotes.size){ e.preventDefault(); e.returnValue=''; } });
+  for(;;){
+    try{ await api.init(); break; }
+    catch(e){ if(!painted)throw e; await new Promise(r=>setTimeout(r,5000)); }
+  }
+  libIsReady();
   await route();
 })();

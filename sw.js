@@ -55,6 +55,18 @@ self.addEventListener('fetch',e=>{
   let url;
   try{ url=new URL(req.url); }catch(err){ return; }
   if(url.origin!==self.location.origin)return;   /* Supabase and the CDN: hands off */
+  /* the one exception: a vendor file carries its version in its NAME and never
+     changes, so a saved copy can never be out of date */
+  if(/\/vendor\/[^/]+-\d+\.\d+\.\d+\.js$/.test(url.pathname)){
+    e.respondWith((async()=>{
+      const c=await caches.open(CACHE), hit=await c.match(req);
+      if(hit)return hit;
+      const got=await fetch(req);
+      if(got&&got.ok&&got.type==='basic')c.put(req,got.clone());
+      return got;
+    })());
+    return;
+  }
   e.respondWith((async()=>{
     try{
       const fresh=await fetch(req);

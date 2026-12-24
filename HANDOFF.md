@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=187**.
+   every deploy or browsers serve the old `app.js`. Currently **v=188**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,17 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Changed 2026-12-24 — opens at once, and taps never disappear (v188)
+
+- `earlyPaint` shows the device's saved copy (kept 30 days) before any network call, only for the login stored there.
+- supabase-js is our own file, `vendor/supabase-2.121.0.js` (from npm, unchanged). To update it: new file name,
+  `index.html`, and the CDN fallback in `SupabaseApi.init`.
+- **Taps win over downloads.** `guardApi` counts every save. `doReload` and `quickVoteRefresh` throw away data fetched
+  before or during a save and fetch again. **A new api method that writes must be added to `WRITE_CALLS`.**
+- Unsent votes are kept on the device (`pendingVotes.v1`) and sent at the next opening, for up to 12 hours.
+- `renderLive` waits for typing and fingers, and puts half-written text back. `Booking…` survives redraws.
+- Officers can read the saved copy but not change it until fresh data arrives (`waitingForFresh`).
 
 ## Fixed 2026-12-23 — the chosen view survives a reload (v187)
 
