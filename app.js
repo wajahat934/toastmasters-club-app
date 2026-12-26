@@ -7092,6 +7092,16 @@ const AgendaApp=(function(){
         spk:fmap.spk.filter(Boolean).map((n,i)=>`${i+1}) ${n}`).join(' &nbsp; ')||'—'};
       document.querySelectorAll('#agSheet [data-fp]').forEach(el=>{
         el.innerHTML=fp[el.dataset.fp];
+      });
+    }
+    placePlanner(m);
+  }
+  /* which planner lines show. Runs on every open too, not only on a fill: the
+     contest line is not saved with the sheet, so a reload used to lose it */
+  function placePlanner(m){
+    const nm=m&&nextMeetingAfter(m.date);
+    if(nm){
+      document.querySelectorAll('#agSheet [data-fp]').forEach(el=>{
         /* the planner mirrors the NEXT meeting's format: a Speakathon has no
            TT Master line at all, a zero-speech night has no Speakers line */
         const li=el.closest('li');
@@ -7622,6 +7632,7 @@ const AgendaApp=(function(){
     sheetTheme=g('agTheme2').value; applyTheme();
     placeIntroRow(); placeTTEvalRow(); placeSpeakathonTmodRow();
     g('agChipSpk').style.display=(!showTT&&showSpeech)?'inline-block':'none';
+    placePlanner(m);
     placeSupRoles(m);
     applyJoint(false);   /* banner / hidden panels follow the saved tick */
     agRender(); updateDates();
