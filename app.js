@@ -2838,6 +2838,10 @@ function showcaseSeats(m){
 function showcaseSeated(m){
   return new Set(slotListFor(m).map(x=>((m.assignments||{})[x.key]||{}).memberId).filter(Boolean));
 }
+/* who sits in the drawn slots of one kind, drawn or placed by an officer */
+function showcasePlaced(m,kind){
+  return showcaseSeats(m)[kind].slice().sort((a,b)=>a.split('|')[1]-b.split('|')[1]).map(k=>memberById(((m.assignments||{})[k]||{}).memberId)).filter(Boolean);
+}
 function showcasePick(m,pid){ return SCK.find(k=>signedUp(m.id,pid,SHOWCASE[k])); }
 function showcaseHeld(m,pid){ const x=slotListFor(m).find(x=>((m.assignments||{})[x.key]||{}).memberId===pid); return x?x.label:null; }
 /* why this member can't book another role on the showcase, or null */
@@ -2871,14 +2875,17 @@ function showcaseMemberHtml(m){
   const seated=!!held;
   const wait=mine?showcaseWaiting(m,mine).indexOf(me.profileId):-1;
   const opt=(k,sub)=>{
-    const list=showcaseIn(m,k), on=mine===k;
+    const placed=showcasePlaced(m,k), full=placed.length>=showcasePlaces(m,k);
+    const list=showcaseIn(m,k).filter(x=>!placed.some(p=>p.id===x.id)), on=mine===k;
+    const names=l=>l.map(x=>x.id===me.profileId?'<b>You</b>':esc(titledName(x))).join(', ');
     return `<div style="flex:1 1 230px;min-width:0;padding:10px 12px;border:${on?2:1}px solid var(--${on?'gold':'line'});border-radius:10px;background:var(--surface)">
       <div><b>${SCN[k].icon} ${SCN[k].title}</b></div>
       <div class="small muted">${sub}</div>
       ${open?(on
         ?`<div class="row" style="margin-top:8px"><b class="grow">✓ You're in the draw</b><button class="btn ghost small" onclick="showcaseLeave('${m.id}')">Withdraw</button></div>`
-        :held?'':`<button class="btn small" style="margin-top:8px" onclick="showcaseJoin('${m.id}','${k}')">${mine?'Switch to ':'Choose '}${SCN[k].one}</button>`):''}
-      <div class="small" style="margin-top:8px"><b>${list.length}</b> in the draw${list.length?': '+list.map(x=>x.id===me.profileId?'<b>You</b>':esc(titledName(x))).join(', '):''}</div>
+        :held?'':full?`<div class="small" style="margin-top:8px"><b>All places are taken</b></div>`:`<button class="btn small" style="margin-top:8px" onclick="showcaseJoin('${m.id}','${k}')">${mine?'Switch to ':'Choose '}${SCN[k].one}</button>`):''}
+      ${placed.length?`<div class="small" style="margin-top:8px">✅ <b>${placed.length===1?'Has a place':'Have a place'}:</b> ${names(placed)}</div>`:''}
+      ${list.length||!placed.length?`<div class="small" style="margin-top:8px"><b>${list.length}</b> ${s.draw?'waiting':'in the draw'}${list.length?': '+names(list):''}</div>`:''}
     </div>`;
   };
   return `<div class="contestbox" style="margin:8px 0;padding:12px;border:1px solid var(--gold);border-radius:10px;background:var(--gold-soft)">
@@ -2901,6 +2908,7 @@ let showcaseBusy=false;
 async function showcaseJoin(mid,kind){
   const m=state.meetings.find(x=>x.id===mid); if(!m||showcaseBusy)return;
   if(!showcaseOpen(m)){ toast('Sign-ups for the showcase have closed'); render(); return; }
+  if(showcasePlaced(m,kind).length>=showcasePlaces(m,kind)){ toast('All places for this are taken — please choose another role'); render(); return; }
   const held=showcaseHeld(m,me.profileId);
   if(held){ toast(`One role each — you are already ${held}. Release it first.`); return; }
   await showcasePut(m,me.profileId,kind);
@@ -3041,8 +3049,9 @@ function showcaseAdminHtml(m){
       const list=showcaseIn(m,k), inIt=new Set(SCK.flatMap(q=>showcaseIn(m,q)).map(x=>x.id)), wait=showcaseWaiting(m,k);
       const pool=state.members.filter(x=>!x.archived&&!x.external&&x.approved!==false&&!inIt.has(x.id)&&!seated.has(x.id)).sort((a,b)=>a.name.localeCompare(b.name));
       return `<div style="flex:1 1 260px;min-width:0"><b class="small">${SCN[k].icon} ${SCN[k].title}</b> <span class="muted small">(${list.length} for ${showcasePlaces(m,k)} place${showcasePlaces(m,k)===1?'':'s'})</span>
+        ${showcasePlaced(m,k).filter(x=>!list.some(l=>l.id===x.id)).map(x=>`<div class="small" style="padding:2px 0">${esc(titledName(x))} <span class="pill done">place</span></div>`).join('')}
         ${list.length?list.map(x=>`<div class="small row" style="padding:2px 0;gap:6px"><span class="grow">${esc(titledName(x))}${seated.has(x.id)?' <span class="pill done">place</span>':wait.includes(x.id)?` <span class="muted">· waiting ${wait.indexOf(x.id)+1}</span>`:''}</span>
-          <button class="btn ghost small" style="padding:0 8px" title="Take ${esc(x.name)} out of the draw" onclick="showcaseRemove('${m.id}','${k}','${x.id}')">✕</button></div>`).join(''):'<div class="small muted">nobody yet</div>'}
+          <button class="btn ghost small" style="padding:0 8px" title="Take ${esc(x.name)} out of the draw" onclick="showcaseRemove('${m.id}','${k}','${x.id}')">✕</button></div>`).join(''):showcasePlaced(m,k).length?'':'<div class="small muted">nobody yet</div>'}
         <select class="small" style="width:auto;max-width:100%;margin-top:4px" onchange="if(this.value){showcaseAdd('${m.id}','${k}',this.value);}">
           <option value="">＋ Add a member…</option>${pool.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div>`;
     }).join('')}</div>
