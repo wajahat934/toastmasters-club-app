@@ -7067,6 +7067,7 @@ const AgendaApp=(function(){
           if(r.dur===r.autoDur)r.dur=d;
           r.autoDur=d;
         }
+        else if(r.fill==='scSaa'){ const w=clubSaa(m); r.who=w?tmName(w):(map.saa||BLANK); }
         else if(r.fill==='scSpk'||r.fill==='scEval'){
           const a=(m.assignments||{})[(r.fill==='scSpk'?'spk|':'eval|')+r.n], w=a&&a.memberId&&memberById(a.memberId);
           r.who=w?tmName(w):BLANK;
@@ -7139,6 +7140,12 @@ const AgendaApp=(function(){
         const a=(m&&m.assignments||{})[sp.id+'|0'], who=a&&a.memberId&&memberById(a.memberId);
         const d=document.createElement('div'); d.className='sup-special';
         d.innerHTML=`<b>${esc(sp.name)}</b><br><span>${who?esc(tmName(who)):agT('p_blank','TBD')}</span>`;
+        box.appendChild(d);
+      }
+      if(m&&showcaseOf(m)){
+        const a=(m.assignments||{})['saa|0'], who=a&&a.memberId&&memberById(a.memberId);
+        const d=document.createElement('div'); d.className='sup-special';
+        d.innerHTML=`<b>SAA</b><br><span>${who?esc(tmName(who)):agT('p_blank','TBD')}</span>`;
         box.appendChild(d);
       }
       /* contest officials. Judges are left off on purpose: contestants should
@@ -7510,6 +7517,13 @@ const AgendaApp=(function(){
   }
   /* ---- 🎭 showcase sheet (v180) ---- one session per speech: the speech, time
      for the evaluators to finish their notes, then their evaluations */
+  /* the club's standing SAA opens a showcase; the drawn one helps that day and
+     is listed under Supporting Roles */
+  function clubSaa(m){
+    const near=state.meetings.filter(x=>!x.cancelled&&!showcaseOf(x)&&((x.assignments||{})['saa|0']||{}).memberId)
+      .sort((a,b)=>Math.abs(new Date(a.date)-new Date(m.date))-Math.abs(new Date(b.date)-new Date(m.date))||(a.date<b.date?1:-1))[0];
+    return near?memberById(near.assignments['saa|0'].memberId):null;
+  }
   function showcaseBlocks(m){
     const P=agT('p_blank','TBD'), s=showcaseOf(m), list=[];
     for(let i=0;i<s.speeches;i++){
@@ -7522,7 +7536,7 @@ const AgendaApp=(function(){
     }
     return [
       {type:'session',id:'opening',k:'s_sc_open',title:'Opening',rows:[
-        {k:'r_call',act:agT('r_call','Call to Order by SAA'),fill:'saa',who:P,dur:2},
+        {k:'r_call',act:agT('r_call','Call to Order by SAA'),fill:'scSaa',who:P,dur:2},
         {k:'r_sc_po',act:'Presidential Address',fill:'po',who:P,dur:3},
         {k:'r_sc_open',act:'TMOD: welcome &amp; how the showcase works',fill:'tmod',who:P,dur:3}]},
       ...list,
