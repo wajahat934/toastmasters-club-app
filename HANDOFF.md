@@ -10,7 +10,7 @@
 1. **Bump the cache-buster.** `index.html` carries `?v=NN` on four asset URLs — and
    `demo/index.html` carries three more (the hosted sandbox at `/demo/` shares the ROOT
    app.js/styles/assets, so it goes stale silently if its `?v` is forgotten). Bump ALL of them on
-   every deploy or browsers serve the old `app.js`. Currently **v=190**.
+   every deploy or browsers serve the old `app.js`. Currently **v=191**.
 2. **Verify against a demo copy, not the live app.** Copy the repo to a scratch folder and replace
    `config.js` with placeholder values (`https://YOUR-PROJECT.supabase.co`) — the app then runs in
    DEMO MODE with fake in-memory data. Serve it and drive it with the browser tools.
@@ -32,6 +32,10 @@
    any scripted rewrite: `grep -c 'Â' <file>` must be 0.
 
 ---
+
+## Changed 2026-12-26 — no Word of the Day at a showcase (v191)
+
+`noWod(m)` is true for contests and showcases: agenda box, card inputs and message line are all hidden.
 
 ## Changed 2026-12-26 — showcase card shows people placed by an officer (v190)
 

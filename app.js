@@ -696,7 +696,7 @@ function rebuild(){
       goals:(goalsBy[p.id]||[]).map(g=>({id:g.id,text:g.text,done:g.done})),
       archived:!p.active,role:p.role,approved:p.approved,hasAccount:!!p.auth_id,email:p.email||'',birthday:p.birthday||'',joined:p.joined||''}))
       .sort((a,b)=>a.name.localeCompare(b.name,undefined,{sensitivity:'base'})),
-    meetings:S.meetings.map(m=>({id:m.id,date:m.date,theme:contestTheme(m)||m.theme||'',cancelled:m.cancelled,reviewed:m.reviewed,config:m.config||{},wod:contestOf(m)?{}:(m.wod||{}),assignments:asgBy[m.id]||{}}))
+    meetings:S.meetings.map(m=>({id:m.id,date:m.date,theme:contestTheme(m)||m.theme||'',cancelled:m.cancelled,reviewed:m.reviewed,config:m.config||{},wod:noWod(m)?{}:(m.wod||{}),assignments:asgBy[m.id]||{}}))
       .sort((a,b)=>a.date<b.date?-1:1),
     dcp:S.dcp, agendas:S.agendas
   };
@@ -2634,7 +2634,7 @@ function viewBook(){
         <label><b>🎨 You're the TMOD</b> — set the theme:</label>
         <input type="text" style="max-width:260px" class="grow" placeholder="Meeting theme" value="${esc(m.theme)}" onchange="setTheme('${m.id}',this.value)">
       </div>`:''}
-      ${isGram?`<div class="row small wodrow" style="margin-top:6px;padding:6px 10px;background:var(--gold-soft);border-radius:8px">
+      ${isGram&&!noWod(m)?`<div class="row small wodrow" style="margin-top:6px;padding:6px 10px;background:var(--gold-soft);border-radius:8px">
         <label><b>📖 You're the Grammarian</b> — Word of the Day:</label>
         <input type="text" class="wod-word" placeholder="word" value="${esc((m.wod||{}).word||'')}" onchange="setWod('${m.id}','word',this.value)">
         <input type="text" class="grow wod-def" placeholder="meaning" value="${esc((m.wod||{}).def||'')}" onchange="setWod('${m.id}','def',this.value)">
@@ -2818,6 +2818,8 @@ function showcaseOf(m){
   const s=m&&m.config&&m.config.showcase; if(!s)return null;
   return {...s,speeches:Math.max(1,Number(s.speeches)||2),evals:Math.max(1,Number(s.evals)||4)};
 }
+/* contests and showcases have no Word of the Day */
+function noWod(m){ return !!contestOf(m)||!!showcaseOf(m); }
 function showcaseSlot(m,key){ return /^(spk\||eval\||timer\|0$|saa\|0$)/.test(key)&&!!showcaseOf(m); }
 function showcaseDeadline(m){ return (((m||{}).config||{}).contest||{}).deadline||null; }
 function showcaseOpen(m){ const s=showcaseOf(m), d=showcaseDeadline(m); return !!(s&&!s.draw&&d&&new Date(d)>new Date()); }
@@ -3866,7 +3868,7 @@ function meetingBookingCard(m){
         <input type="checkbox" ${eduOn(m)?'checked':''} onchange="setMeetingEdu('${m.id}',this.checked)"> 🎓 Educational session
       </label>
     </div>
-    <div class="row small wodrow" style="${contestOf(m)?'display:none;':''}margin-top:6px">
+    <div class="row small wodrow" style="${noWod(m)?'display:none;':''}margin-top:6px">
       <label class="muted">📖 Word of the Day</label>
       <input type="text" class="wod-word" placeholder="word" value="${esc((m.wod||{}).word||'')}" onchange="setWod('${m.id}','word',this.value)">
       <input type="text" class="grow wod-def" placeholder="meaning" value="${esc((m.wod||{}).def||'')}" onchange="setWod('${m.id}','def',this.value)">
@@ -4797,7 +4799,7 @@ function openRolesMessage(mid){
   const tmod=firstName('tmod|0'), gram=firstName('gram|0');
   const asks=[];
   if(!m.theme&&tmod)asks.push(`🎯 Our TMOD ${tmod} is requested to pick the theme of the meeting in the app.`);
-  if(!wod&&gram&&!contestOf(m))asks.push(`📖 Our Grammarian ${gram} is requested to choose the Word of the Day in the app.`);
+  if(!wod&&gram&&!noWod(m))asks.push(`📖 Our Grammarian ${gram} is requested to choose the Word of the Day in the app.`);
   const nudges=asks.length?`\n\n`+asks.join('\n'):'';
   /* the booked list doubles as a reminder to everyone who already has a role */
   const filled=slotListFor(m).filter(s=>{const a=asg[s.key];return a&&a.memberId&&memberById(a.memberId);})
@@ -6724,7 +6726,7 @@ const AgendaApp=(function(){
     /* 🎯 practice sheets have no tag roles except one Timer: the other
        Supporting Roles boxes and the Word of the Day are hidden (not removed —
        their text is saved by position) */
-    { const mt=state.meetings.find(x=>x.id===mid), ct=!!contestOf(mt), sh=g('agSheet'); if(sh)sh.classList.toggle('nowod',ct);
+    { const mt=state.meetings.find(x=>x.id===mid), ct=!!contestOf(mt), sh=g('agSheet'); if(sh)sh.classList.toggle('nowod',noWod(mt));
       /* follow the contests, but keep a theme someone typed on the sheet */
       const th=g('agTheme'), old=((S.meetings.find(x=>x.id===mid)||{}).theme||'').trim(); if(ct&&th&&(th.innerText.trim()===old||/^[\s—–_-]*$|Contests?\s*$/.test(th.innerText))&&th.innerText!==mt.theme)th.innerText=mt.theme; }
     { const sh=g('agSheet'), pc=g('agPrac'); if(sh&&pc)sh.classList.toggle('practice',pc.checked); }
