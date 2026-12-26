@@ -6936,8 +6936,8 @@ const AgendaApp=(function(){
           bufO=parseFloat(g('agBufO').value)||0;
     /* the block matters for the opening — its rows carry no kind of their own */
     const extra=(r,block)=>{
-      if(r.kind==='speaker')return bufS;
-      if(r.kind==='evaluator'||r.kind==='tteval')return bufE;
+      if(r.kind==='speaker'||r.fill==='scSpk')return bufS;
+      if(r.kind==='evaluator'||r.kind==='tteval'||r.fill==='scEval')return bufE;   /* sc… = showcase lines */
       return block&&block.id==='opening'?bufO:0;
     };
     orderedBlocks().forEach(block=>{
